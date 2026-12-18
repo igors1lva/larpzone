@@ -70,12 +70,12 @@ if ($missingXess.Count -gt 0) {
     Write-Host '[OK] DLLs do Intel XeSS ja existem em bin\xess\'
 }
 
-# 3. Microsoft D3D12 Agility SDK 1.616.0 (NuGet official)
+# 3. Microsoft D3D12 Agility SDK 1.620.2 (NuGet official)
 $d3dNeeded = @('D3D12Core.dll', 'd3d12SDKLayers.dll')
 $missingD3d = $d3dNeeded | Where-Object { -not (Test-Path -LiteralPath (Join-Path $d3dDir $_)) }
 if ($missingD3d.Count -gt 0) {
-    $d3dPkg = Join-Path $tmpDir 'd3d12_1.616.0.zip'
-    Download-File 'https://www.nuget.org/api/v2/package/Microsoft.Direct3D.D3D12/1.616.0' $d3dPkg
+    $d3dPkg = Join-Path $tmpDir 'd3d12_1.620.2.zip'
+    Download-File 'https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.620.2/microsoft.direct3d.d3d12.1.620.2.nupkg' $d3dPkg
     Write-Host 'Extraindo D3D12 Agility SDK...'
     $zip = [System.IO.Compression.ZipFile]::OpenRead($d3dPkg)
     try {
