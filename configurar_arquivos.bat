@@ -75,4 +75,17 @@ Write-Host "  LARP_GAME_DIR  = $dir"
 Write-Host "  LARP_CACHE_DIR = $cacheDir"
 Write-Host "  LARP_DATA_DIR  = $dataDir"
 Write-Host ''
+
+$fsrOk = Test-Path -LiteralPath (Join-Path $root 'bin\fsr\amd_fidelityfx_loader_dx12.dll')
+$xessOk = Test-Path -LiteralPath (Join-Path $root 'bin\xess\libxess_fg.dll')
+$rtScript = Join-Path $root 'baixar_runtimes.bat'
+if ((-not $fsrOk -or -not $xessOk) -and (Test-Path -LiteralPath $rtScript)) {
+    Write-Host '[AVISO] DLLs do FSR ou Intel XeSS FG nao encontradas em bin\.' -ForegroundColor Yellow
+    $dl = Read-Host 'Deseja baixar os runtimes oficiais (FSR + XeSS FG + D3D12) agora? (S/N)'
+    if ($dl -match '^[Ss]') {
+        & cmd.exe /c "`"$rtScript`" --nopause"
+    }
+}
+
+Write-Host ''
 Write-Host 'Agora voce ja pode abrir o jogo usando ZONE_LAUNCHER.cmd!'
