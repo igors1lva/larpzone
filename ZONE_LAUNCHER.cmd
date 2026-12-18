@@ -54,11 +54,26 @@ if exist "%ROOT%\options.ini" (
     )
 )
 
+if not defined LARP_GAME_DIR (
+    echo [ERRO] Caminho do jogo nao configurado.
+    echo        Execute configurar_arquivos.bat primeiro e cole a pasta do jogo.
+    pause
+    exit /b 1
+)
+
+if not exist "%LARP_GAME_DIR%\game_scarlett_master.exe" (
+    echo [ERRO] game_scarlett_master.exe nao encontrado em:
+    echo        "%LARP_GAME_DIR%"
+    echo        Execute configurar_arquivos.bat novamente.
+    pause
+    exit /b 1
+)
+
 echo [ZONE] Iniciando modo Xbox Series S (stream_budget=%BUDGET% MB)...
 echo.
 
 cd /d "%ROOT%"
-"%EXE%" --console series-s --execute --stream-budget %BUDGET% %*
+"%EXE%" run --console series-s --execute --stream-budget %BUDGET% "%LARP_GAME_DIR%\game_scarlett_master.exe" %*
 set "CODE=%ERRORLEVEL%"
 
 echo.
