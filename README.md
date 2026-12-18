@@ -10,7 +10,7 @@
 
 - **GPU alvo:** AMD Radeon **RX 6600 (8 GB VRAM, RDNA 2)** — compatível com Direct3D 12 Enhanced Barriers, Shader Model 6.6 e DXR.
 - **CPU alvo:** AMD **Ryzen 5 5500 (6c/12t)** ou equivalente `x86-64-v3` (AVX2, FMA, BMI2).
-- **Memória RAM:** 32 GB (para folga de commit do Windows e cache de paginação).
+- **Memória RAM:** 32 GB (para folga de commit do Windows e cache de paginação). Para sistemas com **16 GB de RAM**, há uma release paralela dedicada (`v1.0.0-16gb`) com `LARP_KEEP_DRAWN_PIPELINES=0` e `LARP_KEEP_WORLD_LOAD=0` em `presets/rx6600-r55500-16gb/` (economiza ~1.5–3.5 GB de RAM/commit; recomenda-se manter o arquivo de paginação do Windows ativo em SSD).
 - **Perfil de console:** **Xbox Series S (`--console series-s`)** para manter o orçamento de texturas/geometria dentro dos 8 GB da RX 6600.
 
 ---
