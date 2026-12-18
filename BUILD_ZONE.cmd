@@ -45,6 +45,7 @@ if errorlevel 1 (
 
 if not exist "%ROOT%\release\bin" mkdir "%ROOT%\release\bin"
 copy /y "%ROOT%\target\release\larp.exe" "%ROOT%\release\bin\larp.exe" >nul
+if exist "%ROOT%\target\shader-replace" xcopy /e /i /y "%ROOT%\target\shader-replace" "%ROOT%\release\bin\shader-replace" >nul
 copy /y "%ROOT%\ZONE_LAUNCHER.cmd" "%ROOT%\release\ZONE_LAUNCHER.cmd" >nul
 copy /y "%ROOT%\configurar_arquivos.bat" "%ROOT%\release\configurar_arquivos.bat" >nul
 if exist "%ROOT%\presets\rx6600-r55500\user.env" copy /y "%ROOT%\presets\rx6600-r55500\user.env" "%ROOT%\release\user.env" >nul
