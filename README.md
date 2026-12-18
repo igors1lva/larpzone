@@ -58,9 +58,8 @@
 ## Como executar com o Launcher CMD
 
 Na pasta `release\` (ou na pasta onde você extraiu o `zone-win64.zip`):
-1. Execute **`configurar_arquivos.bat`**, cole o caminho completo da pasta onde está a sua cópia autorizada do jogo (`game_scarlett_master.exe`) e aperte **Enter**. Ele grava `LARP_GAME_DIR`, `LARP_CACHE_DIR` e `LARP_DATA_DIR` automaticamente no `user.env` e oferece baixar os runtimes oficiais.
-2. Caso ainda não tenha baixado os runtimes, execute **`baixar_runtimes.bat`** (ele baixa automaticamente as DLLs oficiais de **AMD FSR**, **Intel XeSS + XeSS FG** e **Microsoft D3D12 Agility SDK** para `bin\fsr\`, `bin\xess\` e `bin\D3D12\`).
-3. Dê um duplo clique em **`ZONE_LAUNCHER.cmd`** para iniciar o jogo em modo **Xbox Series S** com todas as otimizações ativas (`FSR balanced` + `XeSS FG 2x`).
+1. Execute **`configurar_arquivos.bat`**, cole o caminho completo da pasta onde está a sua cópia autorizada do jogo (`game_scarlett_master.exe`) e aperte **Enter**. Ele grava `LARP_GAME_DIR`, `LARP_CACHE_DIR` e `LARP_DATA_DIR` no `user.env`, verifica se as DLLs de **AMD FSR**, **Intel XeSS + XeSS FG** e **D3D12 Agility SDK** estão em `bin\` e, se faltarem, pergunta **`(Y/N)`** para baixá-las automaticamente das fontes oficiais.
+2. Dê um duplo clique em **`ZONE_LAUNCHER.cmd`** para iniciar o jogo em modo **Xbox Series S** com todas as otimizações ativas (`FSR balanced` + `XeSS FG 2x`).
 
 > **Dica de estabilidade no Windows:** caso ocorra erro `0x887A0005` / `0x887A0006` (`TDR`) após sessões longas, execute `bin\larp.exe tdr --delay 10` em um terminal como **Administrador** e reinicie o PC para aumentar o timeout do driver de vídeo de 2s para 10s.
 
