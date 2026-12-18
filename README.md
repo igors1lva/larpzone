@@ -57,8 +57,8 @@
 
 ## Como executar com o Launcher CMD
 
-Na pasta `release\` (ou na sua pasta de instalação onde estão os arquivos do seu jogo):
-1. Coloque os arquivos da sua cópia autorizada do jogo na pasta conforme a estrutura esperada pelo `larp`.
+Na pasta `release\` (ou na pasta onde você extraiu o `zone-win64.zip`):
+1. Execute **`configurar_arquivos.bat`**, cole o caminho completo da pasta onde está a sua cópia autorizada do jogo (`game_scarlett_master.exe`) e aperte **Enter**. Ele grava `LARP_GAME_DIR`, `LARP_CACHE_DIR` e `LARP_DATA_DIR` automaticamente no `user.env`.
 2. Se for usar **Intel XeSS / XeSS FG**, coloque `libxess.dll`, `libxess_fg.dll` e `libxell.dll` (do Intel XeSS SDK 3.0+) em `bin\xess\`.
 3. Se for usar **AMD FSR**, coloque as DLLs do FidelityFX em `bin\fsr\`.
 4. Dê um duplo clique em **`ZONE_LAUNCHER.cmd`** para iniciar o jogo em modo **Xbox Series S** com as otimizações carregadas do `user.env` e `options.ini`.
