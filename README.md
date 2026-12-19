@@ -1,4 +1,4 @@
-# <img src="launcher/zone_icon.png" width="36" align="absmiddle" /> ZONE
+# <img src="launcher/zone_icon.png" width="72" align="absmiddle" /> ZONE
 
 **ZONE** é um emulador / camada de compatibilidade standalone para Windows x64 feito em cima da base **Larp**, para **Xbox Series S** com foco total em placas **AMD Radeon RX 6600 (8 GB VRAM, RDNA 2)**, aliado a processadores **6 núcleos / 12 threads (Ryzen 5 5500)** e **32 GB de RAM** (com suporte integrado para **16 GB** e **32 GB de RAM**).
 
