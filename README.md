@@ -10,17 +10,17 @@
 
 - **GPU alvo:** AMD Radeon **RX 6600 (8 GB VRAM, RDNA 2)** — compatível com Direct3D 12 Enhanced Barriers, Shader Model 6.6 e DXR.
 - **CPU alvo:** AMD **Ryzen 5 5500 (6c/12t)** ou equivalente `x86-64-v3` (AVX2, FMA, BMI2).
-- **Memória RAM:** 32 GB (release padrão `v1.0.0`, para maior folga de commit do Windows e cache de paginação).
+- **Memória RAM:** 32 GB (padrão) ou **16 GB RAM** — ambos suportados diretamente na **mesma release** através da chave `MEMORY ALLOCATION` (`16GB RAM` / `32GB RAM`) no **`ZONE_Launcher.exe`**.
 - **Perfil de console:** **Xbox Series S (`--console series-s`)** para manter o orçamento de texturas/geometria dentro dos 8 GB da RX 6600.
 
 ---
 
-## Releases disponíveis
+## Release Unificada (`16 GB` e `32 GB RAM`)
 
-| Release | Foco de Hardware | Diferença Principal |
+| Perfil no Launcher | Foco de Hardware | O que é aplicado automaticamente |
 |---|---|---|
-| **`v1.0.0` (Padrão — 32 GB RAM)** | **RX 6600 8 GB** + R5 5500 + **32 GB RAM** | Retenção padrão de pipelines e preload em RAM para menor micro-stutter em sistemas com 32 GB. |
-| **`v1.0.0-16gb` (16 GB RAM)** | **RX 6600 8 GB** + **16 GB RAM** | Preset `presets/rx6600-r55500-16gb/` com `LARP_KEEP_DRAWN_PIPELINES=0` e `LARP_KEEP_WORLD_LOAD=0` — reduz em **~1,5 a 3,5 GB** o uso de RAM/commit do Windows para evitar crash por falta de memória em PCs de 16 GB (mantenha o arquivo de paginação ativo em SSD). |
+| **`32GB RAM` (Padrão)** | **RX 6600 8 GB** + R5 5500 + **32 GB RAM** | `stream_budget = 2720` MB e retenção padrão de pipelines/preload em RAM para menor micro-stutter. |
+| **`16GB RAM`** | **RX 6600 8 GB** + **16 GB RAM** | Ativa `LARP_KEEP_DRAWN_PIPELINES=0`, `LARP_KEEP_WORLD_LOAD=0` e `stream_budget = 2630` MB — reduz em **~1,5 a 3,5 GB** o uso de RAM/commit do Windows (mantenha o arquivo de paginação ativo em SSD). |
 
 ---
 
@@ -74,17 +74,19 @@ Medição real em sessão de teste na configuração de referência (**RX 6600 8
    ```cmd
    BUILD_ZONE.cmd
    ```
-   O script compila `cargo build --release --offline -p larp` com `-C target-cpu=x86-64-v3`, copia o executável para `release\bin\larp.exe`, copia o launcher `ZONE_LAUNCHER.cmd` e os presets de `presets\rx6600-r55500\` para `release\`.
+   O script compila `cargo build --release -p larp` com `-C target-cpu=x86-64-v3`, compila o `ZONE_Launcher.exe` (em `launcher/`), copia o executável para `release\bin\larp.exe` e aplica os presets de `presets\rx6600-r55500\` em `release\`.
 
 ---
 
-## Como executar com o Launcher CMD
+## Como executar com o `ZONE_Launcher.exe`
 
 Na pasta `release\` (ou na pasta onde você extraiu o `zone-win64.zip`):
-1. Execute **`configurar_arquivos.bat`**, cole o caminho completo da pasta onde está a sua cópia autorizada do jogo (`game_scarlett_master.exe`) e aperte **Enter**. Ele grava `LARP_GAME_DIR`, `LARP_CACHE_DIR` e `LARP_DATA_DIR` no `user.env`, verifica se as DLLs de **AMD FSR**, **Intel XeSS + XeSS FG** e **D3D12 Agility SDK** estão em `bin\` e, se faltarem, pergunta **`(Y/N)`** para baixá-las automaticamente das fontes oficiais.
-2. Dê um duplo clique em **`ZONE_LAUNCHER.cmd`** para iniciar o jogo em modo **Xbox Series S** com todas as otimizações ativas (`FSR balanced` + `XeSS FG 2x`).
+1. Abra **`ZONE_Launcher.exe`** (interface gráfica sem janela de CMD).
+2. No card **CURRENT GAME** (ou na aba **Pre-sets**), clique em **Alterar / Procurar Pasta...** e selecione a pasta onde está sua cópia autorizada (`game_scarlett_master.exe`).
+3. Em **MEMORY ALLOCATION**, escolha **`32GB RAM`** ou **`16GB RAM`** conforme a memória do seu PC (e marque **Skip Intro** se quiser pular o vídeo inicial).
+4. Clique em **PLAY**: se as DLLs de **AMD FSR**, **Intel XeSS + XeSS FG** ou **D3D12 Agility SDK** ainda não estiverem em `bin\`, o launcher avisará e permitirá baixar tudo automaticamente (ou prosseguir nativamente sem upscaler).
 
-> **Dica de estabilidade no Windows:** caso ocorra erro `0x887A0005` / `0x887A0006` (`TDR`) após sessões longas, execute `bin\larp.exe tdr --delay 10` em um terminal como **Administrador** e reinicie o PC para aumentar o timeout do driver de vídeo de 2s para 10s.
+> **Dica de estabilidade no Windows:** na aba **Saves** do launcher você encontra o botão **Aplicar TDR 10s (Admin)** (ou execute `bin\larp.exe tdr --delay 10` como Administrador e reinicie o PC) para evitar erros `0x887A0005` / `0x887A0006` em sessões longas.
 
 ---
 

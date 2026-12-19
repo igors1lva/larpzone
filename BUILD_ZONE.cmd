@@ -46,8 +46,11 @@ if errorlevel 1 (
 if not exist "%ROOT%\release\bin" mkdir "%ROOT%\release\bin"
 copy /y "%ROOT%\target\release\larp.exe" "%ROOT%\release\bin\larp.exe" >nul
 if exist "%ROOT%\target\shader-replace" xcopy /e /i /y "%ROOT%\target\shader-replace" "%ROOT%\release\bin\shader-replace" >nul
-copy /y "%ROOT%\ZONE_LAUNCHER.cmd" "%ROOT%\release\ZONE_LAUNCHER.cmd" >nul
-copy /y "%ROOT%\configurar_arquivos.bat" "%ROOT%\release\configurar_arquivos.bat" >nul
+where dotnet >nul 2>&1
+if not errorlevel 1 (
+    dotnet publish "%ROOT%\launcher\ZoneLauncher.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o "%ROOT%\release" >nul
+    if exist "%ROOT%\release\ZONE_Launcher.pdb" del /q "%ROOT%\release\ZONE_Launcher.pdb" >nul
+)
 if exist "%ROOT%\presets\rx6600-r55500\user.env" copy /y "%ROOT%\presets\rx6600-r55500\user.env" "%ROOT%\release\user.env" >nul
 if exist "%ROOT%\presets\rx6600-r55500\options.ini" copy /y "%ROOT%\presets\rx6600-r55500\options.ini" "%ROOT%\release\options.ini" >nul
 if exist "%ROOT%\presets\rx6600-r55500\data\7952987A\settings.ini" (
@@ -57,6 +60,6 @@ if exist "%ROOT%\presets\rx6600-r55500\data\7952987A\settings.ini" (
 
 echo.
 echo [OK] Build concluida em: %ROOT%\release\bin\larp.exe
-echo [OK] Para iniciar, coloque seus arquivos do jogo na pasta release\ e rode ZONE_LAUNCHER.cmd
+echo [OK] Para iniciar, abra o ZONE_Launcher.exe na pasta release\
 pause
 exit /b 0
