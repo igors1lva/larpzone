@@ -82,7 +82,7 @@ Medição real em sessão de teste na configuração de referência (**RX 6600 8
 
 Na pasta `release\` (ou na pasta onde você extraiu o `zone-win64.zip`):
 1. Abra **`ZONE_Launcher.exe`** (interface gráfica sem janela de CMD).
-2. No card **CURRENT GAME** (ou na aba **Pre-sets**), clique em **Alterar / Procurar Pasta...** e selecione a pasta onde está sua cópia autorizada (`game_scarlett_master.exe`).
+2. No card **CURRENT GAME** (ou na aba **Pre-sets**), clique em **Alterar / Procurar Pasta...** e selecione a pasta onde está sua cópia autorizada (executável do jogo).
 3. Em **MEMORY ALLOCATION**, escolha **`32GB RAM`** ou **`16GB RAM`** conforme a memória do seu PC (e marque **Skip Intro** se quiser pular o vídeo inicial).
 4. Clique em **PLAY**: se as DLLs de **AMD FSR**, **Intel XeSS + XeSS FG** ou **D3D12 Agility SDK** ainda não estiverem em `bin\`, o launcher avisará e permitirá baixar tudo automaticamente (ou prosseguir nativamente sem upscaler).
 
