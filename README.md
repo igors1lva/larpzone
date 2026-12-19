@@ -24,6 +24,20 @@
 
 ---
 
+## Relatório Técnico de Desempenho (Dados Reais)
+
+Medição real em sessão de teste na configuração de referência (**RX 6600 8 GB + Ryzen 5 5500 + 32 GB RAM**, perfil `--console series-s`, preset **`FSR balanced` + `XeSS FG 2x`**):
+
+| Métrica | Mínimo (`min`) | `p10` | Mediana (`med`) | `p90` | Máximo (`max`) |
+|---|---:|---:|---:|---:|---:|
+| **FPS Nativo (`Title FPS`)** | `22.5 FPS` | `22.7 FPS` | `26.7 FPS` | `30.8 FPS` | `40.5 FPS` |
+| **FPS com Frame Gen (`XeSS FG 2x`)** | `44.1 FPS` | — | `52.9 FPS` | — | `61.8 FPS` |
+
+- **Uso de GPU / CPU:** `GPU Busy` em `99%–100%` · `Prep` (CPU): `2.6 ms` (mediana) · `OnGPU` (FG): `2.5 ms` (mediana).
+- **Memória de Vídeo (VRAM):** pico de **`6527 MB`** (dentro do orçamento de ~`6857–6890 MB` do Windows, sem estouro de VRAM).
+
+---
+
 ## Principais otimizações incluídas no ZONE
 
 ### 1. Gerenciamento de 8 GB VRAM (RDNA 2)
