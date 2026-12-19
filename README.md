@@ -1,8 +1,8 @@
 # ZONE
 
-**ZONE** é um fork standalone para Windows x64 baseado no [`larp`](https://github.com/larpcity/larp), focado na emulação de **GTA 6 (versão Xbox Series S)** com otimizações específicas para placas **AMD Radeon RX 6600 (8 GB VRAM, RDNA 2)**, processadores **6 núcleos / 12 threads (Ryzen 5 5500)** e **32 GB de RAM**.
+**ZONE** é um emulador / camada de compatibilidade standalone para Windows x64 feito em cima da base **Larp**, para **Xbox Series S** com foco total em placas **AMD Radeon RX 6600 (8 GB VRAM, RDNA 2)**, aliado a processadores **6 núcleos / 12 threads (Ryzen 5 5500)** e **32 GB de RAM** (além de uma release dedicada para **16 GB de RAM**).
 
-> **AVISO IMPORTANTE:** Este repositório **não contém e não disponibiliza arquivos do jogo, código do jogo, assets, saves, caches de shaders ou binários proprietários de terceiros** (como DLLs de Intel XeSS, AMD FSR ou NVIDIA DLSS/Streamline). Você deve fornecer sua própria cópia autorizada do título de Xbox Series S e os runtimes compatíveis. Este projeto é independente da desenvolvedora e da publicadora do jogo.
+> **AVISO IMPORTANTE:** Este repositório **não contém e não disponibiliza arquivos de jogos, código de jogos, assets, saves, caches de shaders ou binários proprietários de terceiros** (como DLLs de Intel XeSS, AMD FSR ou NVIDIA DLSS/Streamline). Você deve fornecer sua própria cópia autorizada do título de Xbox Series S e os runtimes compatíveis. Este projeto é independente das desenvolvedoras e publicadoras dos jogos.
 
 ---
 
@@ -10,8 +10,17 @@
 
 - **GPU alvo:** AMD Radeon **RX 6600 (8 GB VRAM, RDNA 2)** — compatível com Direct3D 12 Enhanced Barriers, Shader Model 6.6 e DXR.
 - **CPU alvo:** AMD **Ryzen 5 5500 (6c/12t)** ou equivalente `x86-64-v3` (AVX2, FMA, BMI2).
-- **Memória RAM:** 32 GB (para folga de commit do Windows e cache de paginação). Para sistemas com **16 GB de RAM**, há uma release paralela dedicada (`v1.0.0-16gb`) com `LARP_KEEP_DRAWN_PIPELINES=0` e `LARP_KEEP_WORLD_LOAD=0` em `presets/rx6600-r55500-16gb/` (economiza ~1.5–3.5 GB de RAM/commit; recomenda-se manter o arquivo de paginação do Windows ativo em SSD).
+- **Memória RAM:** 32 GB (release padrão `v1.0.0`, para maior folga de commit do Windows e cache de paginação).
 - **Perfil de console:** **Xbox Series S (`--console series-s`)** para manter o orçamento de texturas/geometria dentro dos 8 GB da RX 6600.
+
+---
+
+## Releases disponíveis
+
+| Release | Foco de Hardware | Diferença Principal |
+|---|---|---|
+| **`v1.0.0` (Padrão — 32 GB RAM)** | **RX 6600 8 GB** + R5 5500 + **32 GB RAM** | Retenção padrão de pipelines e preload em RAM para menor micro-stutter em sistemas com 32 GB. |
+| **`v1.0.0-16gb` (16 GB RAM)** | **RX 6600 8 GB** + **16 GB RAM** | Preset `presets/rx6600-r55500-16gb/` com `LARP_KEEP_DRAWN_PIPELINES=0` e `LARP_KEEP_WORLD_LOAD=0` — reduz em **~1,5 a 3,5 GB** o uso de RAM/commit do Windows para evitar crash por falta de memória em PCs de 16 GB (mantenha o arquivo de paginação ativo em SSD). |
 
 ---
 
@@ -65,11 +74,6 @@ Na pasta `release\` (ou na pasta onde você extraiu o `zone-win64.zip`):
 
 ---
 
-## Créditos e Licença
+## Licença
 
-Este projeto é distribuído sob a licença **GPL-3.0** (veja [`LICENSE`](LICENSE)).
-Baseado no trabalho original de:
-- [`larpcity/larp`](https://github.com/larpcity/larp)
-- [`skuza-oss/vodka`](https://github.com/skuza-oss/vodka)
-- [`VGLALALA/vodka-rdna`](https://github.com/VGLALALA/vodka-rdna)
-- `ka1qux/clancy-larp` e `MrEikka/jaxe`
+Este projeto foi desenvolvido em cima da base **Larp** e é distribuído sob a licença **GPL-3.0** (veja [`LICENSE`](LICENSE)).
