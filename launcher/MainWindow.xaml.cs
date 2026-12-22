@@ -198,23 +198,35 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _isLoadingUi;
+
     private void LoadPresetsUi()
     {
-        var budget = ReadStreamBudget();
-        TxtBudgetInput.Text = budget;
+        _isLoadingUi = true;
+        try
+        {
+            var budget = ReadStreamBudget();
+            TxtBudgetInput.Text = budget;
 
-        string upscaler = ReadIniValue(_settingsPath, "upscaler") ?? "fsr";
-        string mode = ReadIniValue(_settingsPath, "upscaler_mode") ?? "balanced";
-        string fg = ReadIniValue(_settingsPath, "frame_generation") ?? "2x";
-        string fgen = ReadIniValue(_settingsPath, "frame_generator") ?? "xess";
+            string upscaler = ReadIniValue(_settingsPath, "upscaler") ?? "fsr";
+            string mode = ReadIniValue(_settingsPath, "upscaler_mode") ?? "balanced";
+            string fg = ReadIniValue(_settingsPath, "frame_generation") ?? "2x";
+            string fgen = ReadIniValue(_settingsPath, "frame_generator") ?? "xess";
 
-        SelectComboByPrefix(CmbUpscaler, upscaler);
-        SelectComboByPrefix(CmbUpscalerMode, mode);
-        if (fg == "off") SelectComboByPrefix(CmbFrameGen, "off");
-        else SelectComboByPrefix(CmbFrameGen, fgen);
+            SelectComboByPrefix(CmbUpscaler, upscaler);
+            SelectComboByPrefix(CmbUpscalerMode, mode);
+            if (fg == "off") SelectComboByPrefix(CmbFrameGen, "off");
+            else SelectComboByPrefix(CmbFrameGen, fgen);
 
-        _envVars.TryGetValue("LARP_HOST_FLOAT", out var hf);
-        CmbHostFloat.SelectedIndex = (hf == "0") ? 0 : 1;
+            ChkFrameGen.IsChecked = !string.Equals(fg, "off", StringComparison.OrdinalIgnoreCase);
+
+            _envVars.TryGetValue("LARP_HOST_FLOAT", out var hf);
+            CmbHostFloat.SelectedIndex = (hf == "0") ? 0 : 1;
+        }
+        finally
+        {
+            _isLoadingUi = false;
+        }
     }
 
     private void UpdateRuntimeStatus()
@@ -356,11 +368,13 @@ public partial class MainWindow : Window
         ViewDashboard.Visibility = page == "Dashboard" ? Visibility.Visible : Visibility.Collapsed;
         ViewPresets.Visibility = page == "Presets" ? Visibility.Visible : Visibility.Collapsed;
         ViewSaves.Visibility = page == "Saves" ? Visibility.Visible : Visibility.Collapsed;
+        ViewSettings.Visibility = page == "Settings" ? Visibility.Visible : Visibility.Collapsed;
 
         TxtPageTitle.Text = page switch
         {
             "Presets" => "PRE-SETS & RUNTIMES",
             "Saves" => "SAVES & DIAGNOSTICS",
+            "Settings" => "SETTINGS",
             _ => "LARPZONE DASHBOARD"
         };
 
@@ -375,6 +389,8 @@ public partial class MainWindow : Window
         BtnNavPresets.Foreground = page == "Presets" ? activeFg : normalFg;
         BtnNavSaves.Background = page == "Saves" ? activeBg : normalBg;
         BtnNavSaves.Foreground = page == "Saves" ? activeFg : normalFg;
+        BtnNavSettings.Background = page == "Settings" ? activeBg : normalBg;
+        BtnNavSettings.Foreground = page == "Settings" ? activeFg : normalFg;
     }
 
     private void OnDashboardClick(object sender, RoutedEventArgs e) => SetActiveNav("Dashboard");
@@ -383,6 +399,33 @@ public partial class MainWindow : Window
     {
         SetActiveNav("Saves");
         RefreshLogViewer();
+    }
+    private void OnSettingsClick(object sender, RoutedEventArgs e) => SetActiveNav("Settings");
+
+    private void OnFrameGenToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingUi) return;
+
+        bool enabled = ChkFrameGen.IsChecked == true;
+        if (enabled)
+        {
+            WriteIniValue(_settingsPath, "frame_generation", "2x");
+            var curGen = ReadIniValue(_settingsPath, "frame_generator");
+            if (string.IsNullOrWhiteSpace(curGen) || curGen == "default" || curGen == "off")
+            {
+                curGen = "xess";
+                WriteIniValue(_settingsPath, "frame_generator", curGen);
+            }
+            _envVars["LARP_XESS_FG"] = string.Equals(curGen, "fsr", StringComparison.OrdinalIgnoreCase) ? "0" : "2";
+        }
+        else
+        {
+            WriteIniValue(_settingsPath, "frame_generation", "off");
+            _envVars["LARP_XESS_FG"] = "0";
+        }
+
+        SaveEnvVars();
+        LoadPresetsUi();
     }
 
     private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
