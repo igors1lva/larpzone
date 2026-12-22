@@ -63,12 +63,26 @@ use windows::core::{GUID, HRESULT, IUnknown, Interface};
 /// committed, as before).
 const HEAP: u64 = 128 << 20;
 const MOST: u64 = 32 << 20;
+const SMALL_CARD_HEAP: u64 = 32 << 20;
+const SMALL_CARD_MOST: u64 = 16 << 20;
+
+fn is_small_card() -> bool {
+    crate::texheap::block() == crate::texheap::SMALL_CARD_BLOCK
+}
+
+fn heap_size(kind: Kind) -> u64 {
+    if kind == Kind::Card && is_small_card() { SMALL_CARD_HEAP } else { HEAP }
+}
+
+fn most_size(kind: Kind) -> u64 {
+    if kind == Kind::Card && is_small_card() { SMALL_CARD_MOST } else { MOST }
+}
 
 /// The piece a buffer of `size` bytes takes (whole 64 KiB steps); `None`
-/// where it is larger than [`MOST`] (the caller commits it).
-fn piece_len(size: u64) -> Option<u64> {
+/// where it is larger than the pool's largest piece (the caller commits it).
+fn piece_len(kind: Kind, size: u64) -> Option<u64> {
     let len = size.max(1).next_multiple_of(STEP);
-    (len <= MOST).then_some(len)
+    (len <= most_size(kind)).then_some(len)
 }
 /// What a buffer is placed on (`D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT`).
 const STEP: u64 = 64 << 10;
@@ -97,12 +111,13 @@ impl Kind {
 
 struct Heap<T = ID3D12Heap> {
     heap: T,
+    size: u64,
     free: Free,
 }
 
 impl<T> Heap<T> {
     fn empty(&self) -> bool {
-        self.free.empty(HEAP)
+        self.free.empty(self.size)
     }
 }
 
@@ -301,8 +316,9 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         HeapRequest::Existing(heap, number, at) => return Some((heap, number, at)),
         HeapRequest::Grow(attempt) => attempt,
     };
+    let heap_bytes = heap_size(kind);
     let desc = D3D12_HEAP_DESC {
-        SizeInBytes: HEAP,
+        SizeInBytes: heap_bytes,
         Properties: match kind {
             Kind::Card => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
             Kind::Upload => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_UPLOAD, ..Default::default() },
@@ -338,8 +354,8 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         }
         return None;
     };
-    crate::made::at("heap of placed buffers", HEAP);
-    crate::hostmem::heap_of_pieces(kind.place(), HEAP);
+    crate::made::at("heap of placed buffers", heap_bytes);
+    crate::hostmem::heap_of_pieces(kind.place(), heap_bytes);
     crate::residency::set_heap(
         device,
         &heap,
@@ -348,7 +364,8 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     crate::host::name(&heap, || "a heap of placed buffers".into());
     let made = Heap {
         heap: heap.clone(),
-        free: Free::first_taken(HEAP, len),
+        size: heap_bytes,
+        free: Free::first_taken(heap_bytes, len),
     };
     let mut pools = pools();
     let pool = &mut pools[kind as usize];
@@ -385,8 +402,10 @@ fn put_back(kind: usize, heap: usize, at: u64, len: u64) {
         let pool = &mut pools[kind];
         let Some(Some(h)) = pool.heaps.get_mut(heap) else { return };
         h.free.give_back(at, len);
+        let release_empty = kind == Kind::Card as usize
+            && (crate::cardmem::pressure_level() > 0 || crate::cardmem::tight_budget());
         let other_empty = || pool.heaps.iter().enumerate().any(|(i, h)| i != heap && h.as_ref().is_some_and(Heap::empty));
-        if pool.heaps[heap].as_ref().is_some_and(Heap::empty) && other_empty() {
+        if pool.heaps[heap].as_ref().is_some_and(Heap::empty) && (release_empty || other_empty()) {
             pool.heaps[heap].take()
         } else {
             None
@@ -395,7 +414,7 @@ fn put_back(kind: usize, heap: usize, at: u64, len: u64) {
     // Dropped outside the lock: the host's release of the heap.
     if let Some(h) = released {
         let place = if kind == Kind::Card as usize { crate::hostmem::Place::Card } else { crate::hostmem::Place::Pc };
-        crate::hostmem::heap_of_pieces_gone(place, HEAP);
+        crate::hostmem::heap_of_pieces_gone(place, h.size);
         COUNT[3].fetch_add(1, Ordering::Relaxed);
         drop(h);
     }
@@ -476,7 +495,7 @@ pub(crate) fn buffer(
     state: D3D12_RESOURCE_STATES,
     flags: D3D12_RESOURCE_FLAGS,
 ) -> Option<ID3D12Resource> {
-    let len = piece_len(size)?;
+    let len = piece_len(kind, size)?;
     let (heap, number, at) = take(device, kind, len)?;
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
@@ -577,7 +596,7 @@ impl Drop for Tiles {
 /// of a heap of `kind` for `pool`, with no buffer in it; `None` where it is larger or no heap
 /// has room and none can be made.
 pub(crate) fn tiles(device: &ID3D12Device, kind: Kind, pool: crate::hostmem::Pool, len: u64) -> Option<Tiles> {
-    if len == 0 || !len.is_multiple_of(STEP) || len > MOST {
+    if len == 0 || !len.is_multiple_of(STEP) || len > most_size(kind) {
         return None;
     }
     let (heap, number, at) = take(device, kind, len)?;
@@ -672,7 +691,7 @@ mod tests {
     fn a_freed_range_bypasses_growth_during_cooldown_and_retry() {
         let start = Instant::now();
         let mut pool = Pool {
-            heaps: vec![Some(Heap { heap: 17u8, free: Free::first_taken(HEAP, HEAP) })],
+            heaps: vec![Some(Heap { heap: 17u8, size: HEAP, free: Free::first_taken(HEAP, HEAP) })],
             creation: HeapCreation::Ready(0),
         };
         let growth = |pool: &mut Pool<u8>, now| match pool.request(STEP, || now) {
@@ -779,12 +798,12 @@ mod tests {
 
     #[test]
     fn a_piece_is_whole_steps_up_to_the_largest() {
-        assert_eq!(piece_len(0), Some(STEP));
-        assert_eq!(piece_len(STEP + 1), Some(2 * STEP));
-        assert_eq!(piece_len(MOST - 1), Some(MOST));
-        assert_eq!(piece_len(MOST), Some(MOST));
+        assert_eq!(piece_len(Kind::Card, 0), Some(STEP));
+        assert_eq!(piece_len(Kind::Card, STEP + 1), Some(2 * STEP));
+        assert_eq!(piece_len(Kind::Card, MOST - 1), Some(MOST));
+        assert_eq!(piece_len(Kind::Card, MOST), Some(MOST));
         // Larger buffers are committed, not placed.
-        assert_eq!(piece_len(MOST + 1), None);
+        assert_eq!(piece_len(Kind::Card, MOST + 1), None);
     }
 
     /// A heap as large as its largest piece: that piece fills it and
