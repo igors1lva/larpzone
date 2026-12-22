@@ -709,11 +709,20 @@ fn depth_now() -> (usize, usize) {
 /// A worker: runs the next read of the most deserving queue.
 fn work(scheduler: &'static Scheduler) {
     #[cfg(windows)]
-    // SAFETY: pseudo-handle is valid for the current thread; keep decompression below title threads.
+    // SAFETY: pseudo-handle is valid for the current thread; default below title threads,
+    // or NORMAL when `LARP_DSTORAGE_PRIORITY=normal` to prevent texture starvation on 6c/12t CPUs.
     unsafe {
+        let prio = if matches!(
+            std::env::var("LARP_DSTORAGE_PRIORITY").ok().as_deref().map(str::trim),
+            Some("normal") | Some("1")
+        ) {
+            windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL
+        } else {
+            windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL
+        };
         windows_sys::Win32::System::Threading::SetThreadPriority(
             windows_sys::Win32::System::Threading::GetCurrentThread(),
-            windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL,
+            prio,
         );
     }
     let mut lanes = scheduler.lock();
@@ -1554,15 +1563,30 @@ fn unpacked_source(
     bc: u8,
     file: Option<&store::FileId>,
 ) -> Result<Cow<'static, [u8]>, HRESULT> {
-    let source =
-        read_source(request).map_err(|hr| fail(request, file, hr, "reading the source"))?;
     if bc != 0 && request.options & ZLIB != 0 {
         let mut packed = vec![0; request.intermediate_size as usize];
-        let n = inflate(&source, &mut packed).map_err(|hr| fail(request, file, hr, "zlib"))?;
+        let n = if request.options & MEMORY_SOURCE == 0 {
+            thread_local! {
+                static ZLIB_SRC: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+            }
+            ZLIB_SRC.with_borrow_mut(|source| {
+                read_file_into(request, source).map_err(|hr| fail(request, file, hr, "reading the source"))?;
+                let res = inflate(source, &mut packed).map_err(|hr| fail(request, file, hr, "zlib"));
+                if source.capacity() > (8 << 20) {
+                    source.clear();
+                    source.shrink_to(8 << 20);
+                }
+                res
+            })?
+        } else {
+            let source =
+                read_source(request).map_err(|hr| fail(request, file, hr, "reading the source"))?;
+            inflate(&source, &mut packed).map_err(|hr| fail(request, file, hr, "zlib"))?
+        };
         packed.truncate(n);
         return Ok(Cow::Owned(packed));
     }
-    Ok(source)
+    read_source(request).map_err(|hr| fail(request, file, hr, "reading the source"))
 }
 
 /// The last stage into `out` (the destination's size): BCPack with
@@ -1664,9 +1688,16 @@ fn load_bcpack_tables() -> Result<Tables, String> {
 /// end fails with [`END_OF_FILE`] instead of allocating the size it asked for
 /// (a title ask can be `u32::MAX`, 4 GiB) on the way to failing.
 fn read_file_bytes(request: &Request) -> Result<Vec<u8>, HRESULT> {
+    let mut bytes = Vec::new();
+    read_file_into(request, &mut bytes)?;
+    Ok(bytes)
+}
+
+fn read_file_into(request: &Request, bytes: &mut Vec<u8>) -> Result<(), HRESULT> {
     let size = request.source_size as usize;
     if size == 0 {
-        return Ok(Vec::new());
+        bytes.clear();
+        return Ok(());
     }
     // SAFETY: a file object we created; the title keeps it open.
     let state = &unsafe { &*request.source.cast::<Instance<File>>() }.state;
@@ -1678,13 +1709,13 @@ fn read_file_bytes(request: &Request) -> Result<Vec<u8>, HRESULT> {
     {
         return Err(END_OF_FILE);
     }
-    let mut bytes = vec![0; size];
+    bytes.resize(size, 0);
     // Test-only pause after allocation; the probe retains its lifetime guard
     // in worker TLS until the enclosing execute call has finished.
     #[cfg(test)]
     queue_tests::observe_plain_payload(bytes.len());
-    read_into(request, &mut bytes)?;
-    Ok(bytes)
+    read_into(request, bytes)?;
+    Ok(())
 }
 
 /// A compressed request's source: borrowed from memory, or read from the

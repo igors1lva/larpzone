@@ -58,8 +58,19 @@ const INDEX_RECORD: usize = KEY + 8 + 4 + 4 + 4 + 4;
 const RECORD_MAGIC: u32 = u32::from_le_bytes(*b"LDSR");
 /// Magic, path length, key.
 const RECORD_HEAD: usize = 4 + 4 + KEY;
-/// Decoded bytes waiting for the writer.
+/// Decoded bytes waiting for the writer (configurable via `LARP_DSTORAGE_QUEUE_MB`).
 const QUEUE_BYTES: u64 = 256 << 20;
+
+fn queue_bytes_limit() -> u64 {
+    static LIMIT: OnceLock<u64> = OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        std::env::var("LARP_DSTORAGE_QUEUE_MB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&mb| (16..=512).contains(&mb))
+            .map_or(QUEUE_BYTES, |mb| mb << 20)
+    })
+}
 const DEFAULT_CAP_GB: u64 = 256;
 /// What the store leaves free on its drive: the rest of the cache, the
 /// logs and a page file on the same drive need room too, and a full drive
@@ -68,7 +79,7 @@ const KEEP_FREE: u64 = 10 << 30;
 /// Bytes stored between two looks at the drive's free space.
 const LOOK_EVERY: u64 = 256 << 20;
 /// Largest thread-local read/write scratch buffer retained between requests.
-const SCRATCH_RETAIN_CAP: usize = 8 << 20;
+const SCRATCH_RETAIN_CAP: usize = 2 << 20;
 /// Payloads up to this size are merged with their record header into one write.
 const WRITE_MERGE_MAX: usize = 16 << 10;
 /// Records read per chunk when loading `index.bin` at startup (~64 KiB).
@@ -828,7 +839,7 @@ impl Wanted<'_> {
             return None;
         }
         let n = bytes.len() as u64;
-        if PENDING.fetch_add(n, Relaxed) + n > QUEUE_BYTES {
+        if PENDING.fetch_add(n, Relaxed) + n > queue_bytes_limit() {
             PENDING.fetch_sub(n, Relaxed);
             DROPPED.fetch_add(1, Relaxed);
             return None;

@@ -119,7 +119,9 @@ impl Figures {
     /// What the layer aims to stay under: the budget less a thirty-second
     /// of it, at least [`MARGIN_LEAST`].
     pub(crate) fn target(&self) -> u64 {
-        self.budget.saturating_sub((self.budget / 32).max(MARGIN_LEAST))
+        let base = (self.budget / 32).max(MARGIN_LEAST);
+        let extra = if self.budget < (10 << 30) { MARGIN_LEAST } else { 0 };
+        self.budget.saturating_sub(base + extra)
     }
 
     /// The free space the streamed textures' heaps are held at while the

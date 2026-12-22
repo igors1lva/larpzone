@@ -391,6 +391,11 @@ impl Runs {
         Runs(BTreeMap::from([(0, len)]))
     }
 
+    /// Whether a free run of `len` bytes is there.
+    fn can_fit(&self, len: u64) -> bool {
+        self.0.values().any(|&free| free >= len)
+    }
+
     /// The first free run of `len` bytes.
     fn take(&mut self, len: u64) -> Option<u64> {
         let (&at, &free) = self.0.iter().find(|e| *e.1 >= len)?;
@@ -1382,16 +1387,42 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
 
 // ---- the prebuilt structures' buffers ----
 
-/// The size of a [`Slab`]. Structures are ranges of it on 256 bytes, so a structure costs its
-/// own bytes and not the 64 KiB a buffer of its own is placed on; one slab is one piece of a heap of
-/// `crate::heaps` (made and released without the kernel's allocation). Not measured: the sizes
-/// of the prebuilt structures alive (the report gives their bytes against the slabs').
+/// The size of a [`Slab`] on a card of 10 GiB or more.
 const SLAB: u64 = 4 << 20;
 
-/// A structure over this many bytes has a slab of its own, of its size: one over half a slab
-/// would leave the rest of it to smaller ones only (as `crate::pieces` gives a piece over half
-/// a large buffer a buffer of its own).
-const SLAB_OWN: u64 = SLAB / 2;
+/// The slab size on a tight card (< 10 GiB): 2 MiB instead of 4 MiB.
+const TIGHT_SLAB: u64 = 2 << 20;
+
+fn tight_vram() -> bool {
+    static TIGHT: OnceLock<bool> = OnceLock::new();
+    *TIGHT.get_or_init(crate::cardmem::tight_budget)
+}
+
+fn slab_size() -> u64 {
+    static SIZE: OnceLock<u64> = OnceLock::new();
+    *SIZE.get_or_init(|| {
+        let set = std::env::var("LARP_RT_SLAB_MB").ok().and_then(|v| v.trim().parse::<u64>().ok());
+        match set {
+            Some(mb @ (1 | 2 | 4)) => mb << 20,
+            _ => if tight_vram() { TIGHT_SLAB } else { SLAB },
+        }
+    })
+}
+
+fn slab_layout(size: u64, regular: u64) -> (u64, u64, bool) {
+    let len = size.max(1).next_multiple_of(256);
+    let own = len > regular / 2;
+    (len, if own { len } else { regular }, own)
+}
+
+fn segregate_slabs() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("LARP_RT_COMPACT_SEGREGATE")
+            .ok()
+            .is_none_or(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+    })
+}
 
 /// A buffer of the layer's in the structures' state that prebuilt structures lie in, several to
 /// it, each in a range on 256 bytes (D3D12's alignment of a structure's address) ([`Lease`]).
@@ -1400,6 +1431,8 @@ struct Slab {
     gpu: u64,
     len: u64,
     free: Runs,
+    /// A slab of compacted structures ([`segregate_slabs`]).
+    compacted: bool,
     /// Bytes leased.
     used: u64,
 }
@@ -1437,6 +1470,8 @@ fn slabs() -> std::sync::MutexGuard<'static, Slabs> {
 /// submissions in flight have run (`crate::host::retire`).
 struct Lease {
     slab: u64,
+    /// A range of a slab of compacted structures ([`segregate_slabs`]).
+    compacted: bool,
     at: u64,
     len: u64,
     resource: ID3D12Resource,
@@ -1448,20 +1483,28 @@ struct Lease {
 unsafe impl Send for Lease {}
 
 impl Lease {
-    /// A range for a structure of `size` bytes: in the first slab with room, else in a new one;
-    /// over [`SLAB_OWN`] bytes, a slab of its own. `None` when no buffer could be made (counted).
-    fn take(size: u64) -> Option<Lease> {
-        let len = size.max(1).next_multiple_of(256);
+    fn take(size: u64, compacted: bool) -> Option<Lease> {
+        let regular = slab_size();
+        let segregate = segregate_slabs();
+        let (len, whole, own) = slab_layout(size, regular);
         let mut s = slabs();
-        let found = if len > SLAB_OWN {
+        let found = if own {
             None
+        } else if segregate {
+            let best = s
+                .by_id
+                .iter()
+                .filter(|(_, b)| b.len == regular && b.compacted == compacted && b.len - b.used >= len)
+                .filter(|(_, b)| b.free.can_fit(len))
+                .max_by_key(|(_, b)| b.used)
+                .map(|(&id, _)| id);
+            best.and_then(|id| s.by_id.get_mut(&id)?.free.take(len).map(|at| (id, at)))
         } else {
-            s.by_id.iter_mut().find_map(|(&id, b)| b.free.take(len).map(|at| (id, at)))
+            s.by_id.iter_mut().filter(|(_, b)| b.len == regular).find_map(|(&id, b)| b.free.take(len).map(|at| (id, at)))
         };
         let (id, at) = match found {
             Some(f) => f,
             None => {
-                let whole = if len > SLAB_OWN { len } else { SLAB };
                 let (resource, _) = structure_buffer(whole, "ray tracing prebuilt structures", false)?;
                 crate::host::name(&resource, || "host ray tracing: prebuilt structures".into());
                 // SAFETY: a live buffer.
@@ -1470,7 +1513,7 @@ impl Lease {
                 let at = free.take(len)?;
                 let id = s.next;
                 s.next += 1;
-                s.by_id.insert(id, Slab { resource, gpu, len: whole, free, used: 0 });
+                s.by_id.insert(id, Slab { resource, gpu, len: whole, free, compacted, used: 0 });
                 C[C_SLABS_MADE].fetch_add(1, Ordering::Relaxed);
                 (id, at)
             }
@@ -1480,7 +1523,7 @@ impl Lease {
         let (resource, gpu) = (b.resource.clone(), b.gpu + at);
         s.leases += 1;
         s.leased += len;
-        Some(Lease { slab: id, at, len, resource, gpu })
+        Some(Lease { slab: id, compacted, at, len, resource, gpu })
     }
 }
 
@@ -1510,7 +1553,8 @@ impl Drop for Lease {
 #[cfg(feature = "diagnostics")]
 fn slab_counts() -> (u64, u64, usize, u64, usize) {
     let s = slabs();
-    let own = s.by_id.values().filter(|b| b.len != SLAB).count();
+    let regular = slab_size();
+    let own = s.by_id.values().filter(|b| b.len != regular).count();
     (s.leases, s.leased, s.by_id.len(), s.by_id.values().map(|b| b.len).sum(), own)
 }
 
@@ -3474,12 +3518,16 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             // a new range, and the mapped one's goes back when the new one replaces it.
             let placed = match &job.block {
                 Some(block) => Some((block.clone(), job.dest, None)),
-                None => match mapped.filter(|s| s.0 == job.top && s.2 >= info.ResultDataMaxSizeInBytes && s.5.is_some()) {
+                None => match mapped.filter(|s| {
+                    s.0 == job.top
+                        && s.2 >= info.ResultDataMaxSizeInBytes
+                        && s.5.as_ref().is_some_and(|l| !l.compacted || !segregate_slabs())
+                }) {
                     Some(s) => {
                         C[C_IN_PLACE].fetch_add(1, Ordering::Relaxed);
                         Some((s.3, s.4, s.5))
                     }
-                    None => Lease::take(info.ResultDataMaxSizeInBytes)
+                    None => Lease::take(info.ResultDataMaxSizeInBytes, false)
                         .map(|l| (l.resource.clone(), l.gpu, Some(Arc::new(l)))),
                 },
             };

@@ -88,6 +88,35 @@ public partial class MainWindow : Window
         UpdateCacheProgress();
         LoadPresetsUi();
         UpdateRuntimeStatus();
+        UpdateAutoPreloadThreads();
+    }
+
+    private void UpdateAutoPreloadThreads()
+    {
+        var cacheDir = _envVars.TryGetValue("LARP_CACHE_DIR", out var cd) && !string.IsNullOrWhiteSpace(cd)
+            ? cd
+            : Path.Combine(_rootDir, "cache");
+        var pipeDir = Path.Combine(cacheDir, "pipelines");
+
+        bool isWarm = false;
+        try
+        {
+            var cp = Path.Combine(pipeDir, "created-pipelines.bin");
+            var cs = Path.Combine(pipeDir, "created-shaders.bin");
+            if (File.Exists(cp) && File.Exists(cs))
+            {
+                isWarm = new FileInfo(cp).Length >= 10L * 1024 * 1024 &&
+                         new FileInfo(cs).Length >= 20L * 1024 * 1024;
+            }
+        }
+        catch { }
+
+        string desired = isWarm ? "2" : "5";
+        if (!_envVars.TryGetValue("LARP_PRELOAD_THREADS", out var cur) || cur != desired)
+        {
+            _envVars["LARP_PRELOAD_THREADS"] = desired;
+            SaveEnvVars();
+        }
     }
 
     private void LoadEnvVars()
@@ -366,9 +395,9 @@ public partial class MainWindow : Window
         _is16GbMode = true;
         _envVars["LARP_KEEP_DRAWN_PIPELINES"] = "0";
         _envVars["LARP_KEEP_WORLD_LOAD"] = "0";
+        _envVars["LARP_DSTORAGE_QUEUE_MB"] = "64";
+        _envVars.Remove("LARP_DSTORAGE_PRIORITY");
         SaveEnvVars();
-        WriteIniValue(_optionsPath, "stream_budget", "2630");
-        TxtBudgetInput.Text = "2630";
         UpdateRamButtons();
     }
 
@@ -377,9 +406,9 @@ public partial class MainWindow : Window
         _is16GbMode = false;
         _envVars.Remove("LARP_KEEP_DRAWN_PIPELINES");
         _envVars.Remove("LARP_KEEP_WORLD_LOAD");
+        _envVars["LARP_DSTORAGE_QUEUE_MB"] = "128";
+        _envVars.Remove("LARP_DSTORAGE_PRIORITY");
         SaveEnvVars();
-        WriteIniValue(_optionsPath, "stream_budget", "2720");
-        TxtBudgetInput.Text = "2720";
         UpdateRamButtons();
     }
 
@@ -446,6 +475,7 @@ public partial class MainWindow : Window
 
         BtnPlay.IsEnabled = false;
         BtnPlay.Content = "RUNNING...";
+        UpdateAutoPreloadThreads();
         Directory.CreateDirectory(_logsDir);
         var playLogPath = Path.Combine(_logsDir, "play.log");
 
@@ -498,6 +528,7 @@ public partial class MainWindow : Window
             _gameProcess = null;
             BtnPlay.IsEnabled = true;
             BtnPlay.Content = "PLAY";
+            UpdateAutoPreloadThreads();
             UpdateCacheProgress();
         }
     }

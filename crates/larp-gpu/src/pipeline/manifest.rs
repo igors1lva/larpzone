@@ -154,6 +154,9 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_DESCRIPTOR_STRIPES",
     "LARP_COPY_MEMO",
     "LARP_OPT_SKIP_UNTOUCHED_LISTS",
+    "LARP_RT_COMPACT_SEGREGATE",
+    "LARP_RT_SLAB_MB",
+    "LARP_TRIM_WORKING_SET",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 2] = ["LARP_PRELOAD_", "LARP_LOG_"];

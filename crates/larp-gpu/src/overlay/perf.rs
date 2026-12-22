@@ -141,6 +141,9 @@ pub(super) fn generation() -> (u32, &'static str, bool) {
         let n = crate::slfg::shown_per_frame();
         return if n > 1 { (n, "DLSS", false) } else { (0, "", false) };
     }
+    if let Some((_, n)) = crate::xefg::status() {
+        return (n, "XeSS", false);
+    }
     match crate::dlssfg::running() {
         Some(g) => (
             crate::dlssfg::generated_each() + 1,

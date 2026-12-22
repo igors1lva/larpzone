@@ -794,7 +794,7 @@ fn kept_under_commit_guard(wanted: bool, commit_low: bool) -> bool {
     wanted && !commit_low
 }
 
-const PRELOAD_CARD_TENTHS: u64 = 6;
+const PRELOAD_CARD_TENTHS: u64 = 5;
 static PRELOAD_CARD_STOPPED: AtomicBool = AtomicBool::new(false);
 
 fn card_allows_preload(card: Option<(u64, u64)>) -> bool {
@@ -2554,6 +2554,29 @@ pub fn wait_until_all_made() {
             "pipelines: the world's load is over, no more of its pipelines are marked to keep (LARP_KEEP_WORLD_LOAD=0 to disable)"
         );
     }
+    trim_cold_working_set();
+}
+
+/// Trims cold startup pages from the Windows working set once world loading finishes.
+fn trim_cold_working_set() {
+    if matches!(std::env::var("LARP_TRIM_WORKING_SET").ok().as_deref().map(str::trim), Some("0")) {
+        return;
+    }
+    #[cfg(windows)]
+    let _ = std::thread::Builder::new()
+        .name("larp-ws-trim".into())
+        .spawn(|| {
+            unsafe extern "system" {
+                fn GetCurrentProcess() -> *mut core::ffi::c_void;
+                fn SetProcessWorkingSetSize(process: *mut core::ffi::c_void, min: usize, max: usize) -> i32;
+            }
+            // SAFETY: `(SIZE_T)-1` trims cold pages without imposing a working-set cap.
+            let ok = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
+            tracing::info!(
+                ok = ok != 0,
+                "memory: trimmed cold post-load working-set pages (LARP_TRIM_WORKING_SET=0 to disable)"
+            );
+        });
 }
 
 /// Pipelines made of those ever queued (by workers and by title threads).

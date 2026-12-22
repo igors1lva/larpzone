@@ -352,6 +352,9 @@ impl Meter {
         self.last = Some(now);
         self.presents += 1;
         self.shown += u64::from(shown.max(1));
+        if shown > 1 {
+            crate::overlay::perf::presented_more(u64::from(shown - 1));
+        }
         let secs = now.duration_since(self.start).as_secs_f64();
         if secs >= 5.0 {
             tracing::info!(
