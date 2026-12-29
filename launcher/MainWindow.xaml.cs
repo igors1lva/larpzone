@@ -369,12 +369,14 @@ public partial class MainWindow : Window
         ViewPresets.Visibility = page == "Presets" ? Visibility.Visible : Visibility.Collapsed;
         ViewSaves.Visibility = page == "Saves" ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = page == "Settings" ? Visibility.Visible : Visibility.Collapsed;
+        ViewMods.Visibility = page == "Mods" ? Visibility.Visible : Visibility.Collapsed;
 
         TxtPageTitle.Text = page switch
         {
             "Presets" => "PRE-SETS & RUNTIMES",
             "Saves" => "SAVES & DIAGNOSTICS",
             "Settings" => "SETTINGS",
+            "Mods" => "MODS & MOD MENUS",
             _ => "LARPZONE DASHBOARD"
         };
 
@@ -391,6 +393,8 @@ public partial class MainWindow : Window
         BtnNavSaves.Foreground = page == "Saves" ? activeFg : normalFg;
         BtnNavSettings.Background = page == "Settings" ? activeBg : normalBg;
         BtnNavSettings.Foreground = page == "Settings" ? activeFg : normalFg;
+        BtnNavMods.Background = page == "Mods" ? activeBg : normalBg;
+        BtnNavMods.Foreground = page == "Mods" ? activeFg : normalFg;
     }
 
     private void OnDashboardClick(object sender, RoutedEventArgs e) => SetActiveNav("Dashboard");
@@ -401,6 +405,11 @@ public partial class MainWindow : Window
         RefreshLogViewer();
     }
     private void OnSettingsClick(object sender, RoutedEventArgs e) => SetActiveNav("Settings");
+    private void OnModsClick(object sender, RoutedEventArgs e)
+    {
+        SetActiveNav("Mods");
+        RefreshModsList();
+    }
 
     private void OnFrameGenToggleChanged(object sender, RoutedEventArgs e)
     {
@@ -836,6 +845,202 @@ public partial class MainWindow : Window
         {
             TxtLogViewer.Text = "Nenhum log encontrado ainda. Clique em PLAY para gerar logs\\play.log.";
         }
+    }
+
+    private string ModsDir => Path.Combine(_rootDir, "mods");
+
+    private void OnOpenModsFolderClick(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(ModsDir);
+        Process.Start(new ProcessStartInfo("explorer.exe", ModsDir) { UseShellExecute = true });
+    }
+
+    private void OnRefreshModsClick(object sender, RoutedEventArgs e) => RefreshModsList();
+
+    private void OnOpenViseLinkClick(object sender, RoutedEventArgs e) =>
+        Process.Start(new ProcessStartInfo("https://github.com/letilav0/VISE") { UseShellExecute = true });
+
+    private void OnOpenWorldSmithLinkClick(object sender, RoutedEventArgs e) =>
+        Process.Start(new ProcessStartInfo("https://github.com/worldsmithh/WorldSmithTrainerVI") { UseShellExecute = true });
+
+    private void OnAddModClick(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(ModsDir);
+        var dlg = new OpenFileDialog
+        {
+            Title = "Selecionar Mod (.asi, .dll ou .zip)",
+            Filter = "Mods (*.asi;*.dll;*.zip)|*.asi;*.dll;*.zip|Todos os arquivos (*.*)|*.*",
+            Multiselect = true
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        int added = 0;
+        foreach (var src in dlg.FileNames)
+        {
+            try
+            {
+                var ext = Path.GetExtension(src).ToLowerInvariant();
+                if (ext == ".zip")
+                {
+                    ZipFile.ExtractToDirectory(src, ModsDir, overwriteFiles: true);
+                    added++;
+                }
+                else if (ext == ".asi" || ext == ".dll")
+                {
+                    var dest = Path.Combine(ModsDir, Path.GetFileName(src));
+                    File.Copy(src, dest, overwrite: true);
+                    added++;
+                }
+                else
+                {
+                    MessageBox.Show($"Arquivo não suportado: {Path.GetFileName(src)}\nUse .asi, .dll ou .zip.", "Mods", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Erro ao adicionar {Path.GetFileName(src)}:\n{ex.Message}", "Mods", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        if (added > 0)
+            RefreshModsList();
+    }
+
+    private void RefreshModsList()
+    {
+        PanelModsList.Children.Clear();
+        Directory.CreateDirectory(ModsDir);
+
+        var files = Directory.GetFiles(ModsDir, "*.*", SearchOption.TopDirectoryOnly)
+            .Where(f =>
+            {
+                var name = Path.GetFileName(f).ToLowerInvariant();
+                return name.EndsWith(".asi") || name.EndsWith(".dll") ||
+                       name.EndsWith(".asi.disabled") || name.EndsWith(".dll.disabled");
+            })
+            .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        int activeCount = files.Count(f => !f.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase));
+        TxtModsCount.Text = files.Count == 0
+            ? "Nenhum mod instalado"
+            : $"{activeCount} ativo(s) de {files.Count} mod(s)";
+
+        if (files.Count == 0)
+        {
+            PanelModsList.Children.Add(new TextBlock
+            {
+                Text = "Nenhum mod encontrado em mods\\. Clique em 'Adicionar Mod' para importar um .asi, .dll ou .zip.\n(O larp.exe carrega automaticamente todos os .asi/.dll ativos desta pasta.)",
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#8C94A4")),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 6)
+            });
+            return;
+        }
+
+        foreach (var filePath in files)
+        {
+            bool isEnabled = !filePath.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
+            string fileName = Path.GetFileName(filePath);
+            string displayName = isEnabled ? fileName : fileName[..^".disabled".Length];
+            var fi = new FileInfo(filePath);
+            string sizeText = fi.Length >= 1024 * 1024
+                ? $"{fi.Length / (1024.0 * 1024.0):F2} MB"
+                : $"{Math.Max(1, fi.Length / 1024)} KB";
+
+            var row = new Border
+            {
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1A1E27")),
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#282E3D")),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 8, 12, 8),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var chk = new CheckBox
+            {
+                IsChecked = isEnabled,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E6EAF0")),
+                Content = new TextBlock
+                {
+                    Text = $"{displayName}  ({sizeText})",
+                    Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isEnabled ? "#E6EAF0" : "#7A8291")),
+                    FontSize = 12.5,
+                    FontWeight = isEnabled ? FontWeights.SemiBold : FontWeights.Normal
+                }
+            };
+            string capturedPath = filePath;
+            chk.Checked += (_, _) => ToggleModFile(capturedPath, enable: true);
+            chk.Unchecked += (_, _) => ToggleModFile(capturedPath, enable: false);
+            Grid.SetColumn(chk, 0);
+            grid.Children.Add(chk);
+
+            var badge = new TextBlock
+            {
+                Text = isEnabled ? "ATIVO" : "DESATIVADO",
+                FontSize = 10.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isEnabled ? "#4ADE80" : "#8C94A4")),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 12, 0)
+            };
+            Grid.SetColumn(badge, 1);
+            grid.Children.Add(badge);
+
+            var btnRemove = new Button
+            {
+                Content = "Remover",
+                Style = (Style)FindResource("DarkActionButtonStyle"),
+                Padding = new Thickness(10, 4, 10, 4),
+                FontSize = 11.5
+            };
+            btnRemove.Click += (_, _) =>
+            {
+                if (MessageBox.Show($"Remover o mod '{displayName}'?", "Confirmar remoção", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                {
+                    try { File.Delete(capturedPath); } catch { }
+                    RefreshModsList();
+                }
+            };
+            Grid.SetColumn(btnRemove, 2);
+            grid.Children.Add(btnRemove);
+
+            row.Child = grid;
+            PanelModsList.Children.Add(row);
+        }
+    }
+
+    private void ToggleModFile(string path, bool enable)
+    {
+        try
+        {
+            if (enable && path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+            {
+                var target = path[..^".disabled".Length];
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(path, target);
+            }
+            else if (!enable && !path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+            {
+                var target = path + ".disabled";
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(path, target);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Não foi possível alterar o mod:\n{ex.Message}", "Mods", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        RefreshModsList();
     }
 
     private void OnApplyTdrClick(object sender, RoutedEventArgs e)

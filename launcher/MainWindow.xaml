@@ -81,6 +81,13 @@
                                 <TextBlock Text="Settings" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
+                        <Button x:Name="BtnNavMods" Style="{StaticResource NavButtonStyle}" Click="OnModsClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="16" Height="16" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,12,0"
+                                      Data="M20.5,11H19V7C19,5.89 18.1,5 17,5H13V3.5A2.5,2.5 0 0,0 10.5,1A2.5,2.5 0 0,0 8,3.5V5H4A2,2 0 0,0 2,7V10.8H3.5C5,10.8 6.2,12 6.2,13.5C6.2,15 5,16.2 3.5,16.2H2V20A2,2 0 0,0 4,22H7.8V20.5C7.8,19 9,17.8 10.5,17.8C12,17.8 13.2,19 13.2,20.5V22H17A2,2 0 0,0 19,20V16H20.5A2.5,2.5 0 0,0 23,13.5A2.5,2.5 0 0,0 20.5,11Z"/>
+                                <TextBlock Text="Mods" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
 
                     <!-- Footer Info -->
@@ -473,6 +480,52 @@
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
+
+                <!-- VIEW 5: MODS & MOD MENUS -->
+                <Grid x:Name="ViewMods" Grid.Row="2" Margin="26,18,26,22" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Action Bar -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal">
+                        <Button Content="Adicionar Mod (.asi / .dll / .zip)" Style="{StaticResource DarkActionButtonStyle}" Margin="0,0,10,0" Click="OnAddModClick"/>
+                        <Button Content="Abrir Pasta Mods" Style="{StaticResource DarkActionButtonStyle}" Margin="0,0,10,0" Click="OnOpenModsFolderClick"/>
+                        <Button Content="Atualizar Lista" Style="{StaticResource DarkActionButtonStyle}" Click="OnRefreshModsClick"/>
+                        <TextBlock x:Name="TxtModsCount" Text="" FontSize="12" Foreground="#8C94A4" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                    </StackPanel>
+
+                    <!-- Installed Mods List -->
+                    <Border Grid.Row="2" Background="#14171E" BorderBrush="#242936" BorderThickness="1" CornerRadius="10" Padding="14,12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="MODS INSTALADOS (pasta mods\)" FontSize="11.5" FontWeight="Bold" Foreground="#E5192B" Margin="0,0,0,10"/>
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="PanelModsList"/>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <!-- External Open-Source Mod Menus -->
+                    <Border Grid.Row="4" Background="#14171E" BorderBrush="#242936" BorderThickness="1" CornerRadius="10" Padding="16,12">
+                        <StackPanel>
+                            <TextBlock Text="MOD MENUS OPEN-SOURCE (DOWNLOAD EXTERNO)" FontSize="11.5" FontWeight="Bold" Foreground="#E5192B" Margin="0,0,0,6"/>
+                            <TextBlock Text="Baixe o .asi/.dll oficial e importe com 'Adicionar Mod'. Nenhum mod de terceiros é embutido no launcher para evitar falsos positivos de antivírus."
+                                       FontSize="11.5" Foreground="#8C94A4" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Abrir VISE (GitHub)" Style="{StaticResource DarkActionButtonStyle}" Margin="0,0,10,0" Click="OnOpenViseLinkClick"/>
+                                <Button Content="Abrir WorldSmithTrainerVI (GitHub)" Style="{StaticResource DarkActionButtonStyle}" Click="OnOpenWorldSmithLinkClick"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </Grid>
         </Grid>
     </Border>
