@@ -399,15 +399,23 @@ impl State {
             let Some(there) = self.by_system.get(&part) else { continue };
             found.extend(there.iter().copied().filter(|address| self.pieces.get(address).is_some_and(|p| p.meets(a, b))));
         }
-        found.sort_unstable();
-        found.dedup();
+        if found.len() > 1 {
+            found.sort_unstable();
+            found.dedup();
+        }
         found
     }
 
     /// What waited for submissions that have now finished is free again.
     /// Returns detached buffers/spans so the caller drops them outside `STATE`.
     fn settle(&mut self) -> Vec<SettledDrop> {
+        let Some(&(first_at, _)) = self.resting.front() else {
+            return Vec::new();
+        };
         let finished = crate::host::submissions().1;
+        if first_at > finished {
+            return Vec::new();
+        }
         let mut dropped = Vec::new();
         while self.resting.front().is_some_and(|r| r.0 <= finished) {
             let Some((_, rest)) = self.resting.pop_front() else { break };

@@ -37,6 +37,8 @@ memchr = "2.8.3"
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "instr_info"] }
 # SIMD-accelerated pure-Rust zlib/deflate (Zlib license, runtime AVX2/SSE4.2 dispatch).
 zlib-rs = { version = "0.6.8", default-features = false, features = ["std"] }
+# Fast C/AVX2 one-shot zlib/deflate decompressor (Apache-2.0) for dstorage/shader/archive hot paths.
+libdeflater = "=1.27.1"
 # BCPack decoding, AVX2 with a scalar fallback (MIT OR Apache-2.0).
 fast-bcpack = "=0.2.0"
 walkdir = "2.5.1"
@@ -71,7 +73,8 @@ opt-level = 2
 debug = "line-tables-only"
 # Across crates: every title call enters `larp-hle` and crosses into
 # `larp-gpu`, and without this nothing is inlined over that line.
-lto = "thin"
+lto = "fat"
+codegen-units = 1
 
 # The development build: release code generation plus the `diagnostics`
 # feature (`cargo build --profile diag -p larp --features diagnostics`),

@@ -1,6 +1,11 @@
 # <img src="launcher/zone_icon.png" width="72" align="absmiddle" /> ZONE
 
-**ZONE** é um emulador / camada de compatibilidade standalone para Windows x64 feito em cima da base **Larp**, para **Xbox Series S** com foco total em placas **AMD Radeon RX 6600 (8 GB VRAM, RDNA 2)**, aliado a processadores **6 núcleos / 12 threads (Ryzen 5 5500)** e **32 GB de RAM** (com suporte integrado para **16 GB** e **32 GB de RAM**).
+**ZONE** é um emulador / camada de compatibilidade standalone para Windows x64 feito em cima da base **Larp**, para **Xbox Series S**, com foco dedicado em:
+- **GPU:** **AMD Radeon RX 6600 (8 GB VRAM, RDNA 2)**
+- **CPU:** **AMD Zen 3 ou superior (`-Ctarget-cpu=znver3`)**, otimizado para processadores **6 núcleos / 12 threads (Ryzen 5 5500)**
+- **Memória RAM:** **32 GB** (padrão) ou **16 GB RAM** (selecionável no `ZONE_Launcher.exe`)
+
+> **Atenção sobre compatibilidade de CPU:** os binários oficiais desta release são compilados com **`-Ctarget-cpu=znver3` + `Fat-LTO` + `codegen-units = 1` + `LLVM PGO v2`**, exigindo **AMD Zen 3 ou superior** (ou CPU com suporte equivalente). Para CPUs mais antigas/Intel, compile localmente com `-Ctarget-cpu=x86-64-v3`.
 
 > **AVISO IMPORTANTE:** Este repositório **não contém e não disponibiliza arquivos de jogos, código de jogos, assets, saves, caches de shaders ou binários proprietários de terceiros** (como DLLs de Intel XeSS, AMD FSR ou NVIDIA DLSS/Streamline). Você deve fornecer sua própria cópia autorizada do título de Xbox Series S e os runtimes compatíveis. Este projeto é independente das desenvolvedoras e publicadoras dos jogos.
 
@@ -9,7 +14,7 @@
 ## Hardware de referência e foco do projeto
 
 - **GPU alvo:** AMD Radeon **RX 6600 (8 GB VRAM, RDNA 2)** — compatível com Direct3D 12 Enhanced Barriers, Shader Model 6.6 e DXR.
-- **CPU alvo:** AMD **Ryzen 5 5500 (6c/12t)** ou equivalente `x86-64-v3` (AVX2, FMA, BMI2).
+- **CPU alvo:** **AMD Zen 3 ou superior** (referência: **Ryzen 5 5500, 6c/12t**), compilado com `-Ctarget-cpu=znver3`.
 - **Memória RAM:** 32 GB (padrão) ou **16 GB RAM** — ambos suportados diretamente na **mesma release** através da chave `MEMORY ALLOCATION` (`16GB RAM` / `32GB RAM`) no **`ZONE_Launcher.exe`**.
 - **Perfil de console:** **Xbox Series S (`--console series-s`)** para manter o orçamento de texturas/geometria dentro dos 8 GB da RX 6600.
 
@@ -26,37 +31,46 @@
 
 ## Relatório Técnico de Desempenho (Dados Reais)
 
-Medição real em sessão de teste na configuração de referência (**RX 6600 8 GB + Ryzen 5 5500 + 32 GB RAM**, perfil `--console series-s`, preset **`FSR balanced` + `XeSS FG 2x`**):
+Medição real em sessão pós-reboot (**~12 min in-world**, `n=142` amostras) na configuração de referência (**RX 6600 8 GB + Ryzen 5 5500 Zen 3 + 32 GB RAM**, `--console series-s`, `1080p`, **`FSR balanced` + `XeSS FG 2x`**, `draw_scale = 70%`, `stream_budget = 2800` MB):
 
 | Métrica | Mínimo (`min`) | `p10` | Mediana (`med`) | `p90` | Máximo (`max`) |
 |---|---:|---:|---:|---:|---:|
-| **FPS Nativo (`Title FPS`)** | `22.5 FPS` | `22.7 FPS` | `26.7 FPS` | `30.8 FPS` | `40.5 FPS` |
-| **FPS com Frame Gen (`XeSS FG 2x`)** | `44.1 FPS` | — | `52.9 FPS` | — | `61.8 FPS` |
+| **FPS Nativo (`Title FPS`)** | `19.2 FPS` | `25.0 FPS` | **`29.5 FPS`** | `30.0 FPS` | `30.1 FPS` |
+| **FPS com Frame Gen (`XeSS FG 2x`)** | `38.6 FPS` | `49.9 FPS` | **`58.8 FPS`** | `60.0 FPS` | `60.4 FPS` |
+| **P99 Frametime** | `33.8 ms` | `33.9 ms` | **`39.7 ms`** | `54.2 ms` | `126.0 ms` |
+| **`PREP_MS` (CPU)** | `0.4 ms` | `1.7 ms` | **`2.9 ms`** | `5.2 ms` | `7.3 ms` |
 
-- **Uso de GPU / CPU:** `GPU Busy` em `99%–100%` · `Prep` (CPU): `2.6 ms` (mediana) · `OnGPU` (FG): `2.5 ms` (mediana).
-- **Memória de Vídeo (VRAM):** pico de **`6527 MB`** (dentro do orçamento de ~`6857–6890 MB` do Windows, sem estouro de VRAM).
+- **Por faixa de draws:**
+  - `1000–4999` draws (`n=86`): **`30.0 FPS`** med | `PREP = 2.4 ms` | `P99 = 34.1 ms`
+  - `5000–6999` draws (`n=40`): **`26.9 FPS`** med | `PREP = 3.6 ms` | `P99 = 50.8 ms`
+  - `7000–8499` draws (`n=13`): **`25.7 FPS`** med | `PREP = 4.5 ms` | `P99 = 52.4 ms`
+  - `8500+` draws (`n=3`, até `9962`): **`22.5 FPS`** med | `PREP = 6.6 ms` | `P99 = 55.4 ms`
+- **Memória de Vídeo (VRAM):** pico de **`6559 MB`** (final **`6283 MB`**) dentro do budget de **`7272 MB`** — tendência **estável/negativa (`-5.62 MB/min` em regime estável)**, **`0` estouros**, **`0` warnings** e **`0` erros**.
+- **Stutters `>100 ms`:** **0** durante o gameplay (todos os 8 eventos ocorreram apenas no carregamento inicial).
 
 ---
 
 ## Principais otimizações incluídas no ZONE
 
 ### 1. Gerenciamento de 8 GB VRAM (RDNA 2)
-- **Slabs reduzidos (`4 MiB`) e spare cap (`32 MiB`)** em placas abaixo de 10 GiB (`ownedslab.rs`, `host.rs`, `cardmem.rs`), evitando fragmentação e quedas bruscas de memória.
-- **Teto de 60% de VRAM na retenção de pipelines (`PRELOAD_CARD_TENTHS = 6`):** evita que warm-starts lotem a VRAM antes do Frame Generation alocar seus buffers (`0x887A0006`).
+- **Heaps de placa menores (`32 MiB` / spare `16 MiB`)** em GPUs `< 10 GiB` (`heaps.rs`), liberando o último heap vazio sob pressão de VRAM.
+- **Slabs reduzidos (`2 MiB` RT/geometria e `4 MiB` owned)** em placas `< 10 GiB` (`rt.rs`, `pieces.rs`, `ownedslab.rs`, `host.rs`, `cardmem.rs`), evitando fragmentação e estouros.
+- **Teto de 50% de VRAM na retenção de pipelines (`PRELOAD_CARD_TENTHS = 5`)** e `trim_cold_working_set()`.
 - **Preservação de DCC/HTILE em layouts SRV (`LARP_KEEP_SRV_LAYOUT=1`)** e limite de mipmaps mantidos em VRAM (`LARP_KEPT_MIPS_MB=128`).
-- **`stream_budget = 2720` MB** calibrado para sessões longas com Frame Generation ligado sem estourar os ~7,0–7,2 GB de budget do Windows.
+- **`stream_budget = 2800` MB** calibrado para sessões longas com `XeSS FG 2x` ligado (~700–1000 MB de folga).
 
-### 2. Otimizações para CPU 6c/12t (Ryzen 5 5500)
-- **Prioridade dedicada para gravação (`LARP_OPT_RECORD_PRIORITY=1`):** prioriza as threads que alimentam a fila gráfica para evitar gargalo de CPU no início da sessão.
-- **Menos contenção de threads:** `LARP_PRELOAD_THREADS=2`, `LARP_DSTORAGE_WORKERS=3`, `LARP_JOIN_WAKE=1` e `LARP_WAIT_SPIN_US=10`.
-- **Reaproveitamento de buffers scratch (`SUBMIT_SCRATCH` em `host.rs` e `BatchScratch::copied_there` em `barriers.rs`):** reduz alocações por submissão e lote de barreiras.
-- **Fila `submitahead` controlada (`MOST_QUEUED = 16`):** evita acúmulo excessivo de listas à frente que dispara TDR (`0x887A0006`).
+### 2. Otimizações para CPU AMD Zen 3+ / 6c/12t (Ryzen 5 5500)
+- **Compilação dedicada:** `-Ctarget-cpu=znver3` + **`Fat-LTO`** + **`codegen-units = 1`** + **`LLVM PGO v2`** coletado em rotas densas (7k–10k draws).
+- **Descompressão acelerada (`libdeflater 1.27.1`, C/AVX2):** substituiu `zlib-rs` em todos os 3 caminhos de descompressão (`dstorage.rs`, `sgd5.rs`, `native.rs`, todos com `thread_local!`). No profiling com Tracy, `dstorage: inflate` respondia por **46,6% do tempo de CPU** — com `libdeflate` + `LARP_DSTORAGE_WORKERS=2`, o `PREP_MS` caiu **22%–34%**.
+- **`LARP_SUBRENDER_WORKERS=6` + `LARP_OPT_RECORD_PRIORITY=1`:** casa **1:1 com os 6 núcleos físicos** do Ryzen 5 5500, eliminando disputa de SMT entre 8 threads `HIGHEST`.
+- **`pieces.rs` fast-path:** evita `submissions().1` e `NEXT_REST.store` em `settle()` quando não há itens vencidos, e pula `sort_unstable()`/`dedup()` em `meeting()` com `<= 1` elemento.
+- **Frame pacing & cache:** `LARP_EVEN_PACING=1`, `LARP_SWAP_BUFFERS=3` (triple buffering), `LARP_COPY_MEMO=1`, `LARP_TEXTURE_AT_CACHE=1`, `LARP_DEFER_DISCARDS=1`, `LARP_SUBMIT_AHEAD=1`, `LARP_JOIN_WAKE=1`, `LARP_WAIT_SPIN_US=10`.
 
-### 3. Qualidade visual, Ghosting e Shaders
-- **Suporte a Intel XeSS + XeSS Frame Generation (`xess.rs`, `xefg.rs`):** permite o **modo híbrido (`upscaler = fsr` `balanced` + `frame_generator = xess` `2x`)**, mantendo o custo leve do FSR no upscaling e eliminando o rastro/ghosting em alta velocidade do FSR FG.
+### 3. Qualidade visual, Ghosting e Flicker
+- **Modo híbrido (`upscaler = fsr` `balanced` + `frame_generator = xess` `2x`):** custo leve do FSR no upscaling e **zero ghosting** do `XeSS FG 2x` (diferente do FSR 3.1.6 FG em RDNA 2).
+- **Correção de flicker/shimmering no asfalto próximo:** `LARP_MIP_BIAS=0` + `texture_level_bias = -0.5` (reduz o duplo realce sobre o `-1.5` nativo da Series S) + `pom_quality = medium`, `deepsurface_quality = high`, `decal_quality = high`.
 - **Ordem de barreiras corrigida no `fsr::dispatch`** para recursos aliased (`motion vectors` / `reactive`).
 - **Fast-paths de float selecionáveis via `LARP_HOST_FLOAT`** no RDNA 2 (`0` padrão seguro, `4` = `med3` nativo, `5` = `FMax/FMin` + `med3` — *alterar esta flag recompila o cache de shaders*).
-- **Nitidez ajustada:** `LARP_MIP_BIAS=-0.25` e `FG_INPUTS = 16` para retenção segura de buffers de entrada do FG.
 
 ---
 
