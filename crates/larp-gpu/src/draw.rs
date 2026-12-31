@@ -4364,9 +4364,10 @@ impl State {
                 return false;
             }
             // A program that reads title memory by address and traces no host structure walks
-            // the console's structures, which nothing builds.
-            if plan.memory && !plan.structures {
-                crate::rt::walks_unbuilt(&stage.shader.hash);
+            // the console's structures, which nothing builds (dropped where such a walk may
+            // not end).
+            if plan.memory && !plan.structures && !crate::rt::walks_unbuilt(&stage.shader.hash) {
+                return false;
             }
             STORES.set(t.stores);
             #[cfg(feature = "diagnostics")]
@@ -8004,10 +8005,23 @@ impl State {
             // apply to it. Records executed in parts are clamped: a clamp
             // binds a compute pipeline of its own and copies clamped active
             // records into a place of a scratch buffer.
-            let unclamped = parts.is_none();
+            let guarded = (parts.is_none()
+                && kind == DISPATCH
+                && max != 0
+                && crate::indirect::guard_rt_dispatch()
+                && p.stages.first().is_some_and(|s| crate::indirect::guarded(s.shader.hash.as_str())))
+            .then(|| {
+                list.leave_mesh();
+                let count = counter.as_ref().map(|(s, at)| (&s.buffer, s.offset(*at)));
+                crate::indirect::bound_guarded(list, (&args.buffer, offset), stride, max, count)
+            })
+            .flatten();
+            let unclamped = parts.is_none() && guarded.is_none();
             let bounded = if parts.is_some() {
                 list.leave_mesh();
                 crate::indirect::bound_split(list, (&args.buffer, offset))
+            } else if guarded.is_some() {
+                guarded
             } else {
                 Some((args.buffer.clone(), offset))
             };
@@ -8082,9 +8096,50 @@ impl State {
         let recorded = self.record_before(list, kind == DISPATCH, || {
             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
         });
+        let gather_barrier = kind == DISPATCH
+            && p.stages
+                .first()
+                .is_some_and(|s| matches!(
+                    s.shader.hash.as_str(),
+                    "3592426e3e9142d8"
+                        | "b58eb3ca6ee46427"
+                        | "36f04a4ed0ad1d9b"
+                        | "3d121c93c7f9a057"
+                        | "a74a0746279f960d"
+                        | "aeb93e0888250bd3"
+                ))
+            && {
+                static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                *ON.get_or_init(|| {
+                    let default = crate::host::host().is_some_and(|h| h.is_amd()) && !crate::host::on_wine();
+                    let on = match std::env::var("LARP_RT_GATHER_BARRIER").ok().as_deref().map(str::trim) {
+                        Some("1" | "on" | "true" | "yes") => true,
+                        Some("0" | "off" | "false" | "no") => false,
+                        _ => default,
+                    };
+                    if on {
+                        tracing::info!(
+                            "draw: Radeon RT guard on (LARP_RT_GATHER_BARRIER): full UAV barriers around all 6 GatherVBuffer/GatherAlphaVBuffer indirect dispatches"
+                        );
+                    }
+                    on
+                })
+            };
+        let uav_all = || D3D12_RESOURCE_BARRIER {
+            Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+            Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+            Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                UAV: std::mem::ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER {
+                    pResource: std::mem::ManuallyDrop::new(None),
+                }),
+            },
+        };
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached.
         unsafe {
+            if gather_barrier {
+                list.list.ResourceBarrier(&[uav_all()]);
+            }
             if let Some(((param, dword), signature)) = &parts {
                 for part in 0..crate::indirect::SPLIT {
                     list.list.SetComputeRoot32BitConstant(*param, part * crate::indirect::PART, *dword);
@@ -8102,6 +8157,9 @@ impl State {
                     counter.as_ref().map(|(s, _)| &s.buffer),
                     counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
                 )
+            }
+            if gather_barrier {
+                list.list.ResourceBarrier(&[uav_all()]);
             }
         };
         if kind == MESH && (crate::mesh_rest::fenced() || crate::mesh_rest::rest_direct()) {

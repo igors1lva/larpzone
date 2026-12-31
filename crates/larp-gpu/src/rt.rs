@@ -565,17 +565,123 @@ static POS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
 /// traces this one, from the first world frame on. From MaxiMaster3557's cnf-larp-arc-b580
 /// (`1474ba18`), one of the changes a B580 no longer hung with (#2246). Every other host
 /// makes and builds it as before.
+fn radeon_empty_top(host: &crate::host::Host) -> bool {
+    let default = host.is_amd() && !crate::host::on_wine();
+    match std::env::var("LARP_RT_EMPTY_TOP").ok().as_deref().map(str::trim) {
+        Some("1" | "on" | "true" | "yes") => true,
+        Some("0" | "off" | "false" | "no") => false,
+        _ => default,
+    }
+}
+
 fn make_empty(host: &'static crate::host::Host, device: &ID3D12Device5) -> Option<ID3D12Resource> {
     let intel = crate::host::is_intel();
-    let inputs = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
-        Type: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL,
-        DescsLayout: D3D12_ELEMENTS_LAYOUT_ARRAY,
-        ..Default::default()
+    let far = radeon_empty_top(host);
+    if far {
+        tracing::info!(
+            "host ray tracing: Radeon RT guard on (LARP_RT_EMPTY_TOP): empty top level has one unreachable triangle"
+        );
+    }
+    let far_upload: Option<(ID3D12Resource, u64, [D3D12_RAYTRACING_GEOMETRY_DESC; 1], ID3D12Resource, ID3D12Resource)> =
+        if far {
+            const FAR: f32 = 1.0e7;
+            const TRIANGLE: [f32; 9] = [FAR, -FAR, FAR, FAR + 1.0, -FAR, FAR, FAR, -FAR, FAR + 1.0];
+            const INSTANCE_AT: usize = 64;
+            const BYTES: u64 = (INSTANCE_AT + std::mem::size_of::<D3D12_RAYTRACING_INSTANCE_DESC>()) as u64;
+            let upload_props = D3D12_HEAP_PROPERTIES {
+                Type: D3D12_HEAP_TYPE_UPLOAD,
+                ..Default::default()
+            };
+            let upload_desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                Width: BYTES,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                ..Default::default()
+            };
+            let mut up: Option<ID3D12Resource> = None;
+            // SAFETY: plain upload buffer creation.
+            unsafe {
+                host.device
+                    .CreateCommittedResource(&upload_props, D3D12_HEAP_FLAG_NONE, &upload_desc, D3D12_RESOURCE_STATE_GENERIC_READ, None, &mut up)
+                    .ok()?;
+            }
+            let up = up?;
+            let up_va = unsafe { up.GetGPUVirtualAddress() };
+            let geom = [D3D12_RAYTRACING_GEOMETRY_DESC {
+                Type: D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES,
+                Flags: D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE,
+                Anonymous: D3D12_RAYTRACING_GEOMETRY_DESC_0 {
+                    Triangles: D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC {
+                        Transform3x4: 0,
+                        IndexFormat: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_UNKNOWN,
+                        VertexFormat: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32G32B32_FLOAT,
+                        IndexCount: 0,
+                        VertexCount: 3,
+                        IndexBuffer: 0,
+                        VertexBuffer: D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE { StartAddress: up_va, StrideInBytes: 12 },
+                    },
+                },
+            }];
+            let blas_inputs = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
+                Type: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL,
+                Flags: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE,
+                NumDescs: 1,
+                DescsLayout: D3D12_ELEMENTS_LAYOUT_ARRAY,
+                Anonymous: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_0 { pGeometryDescs: geom.as_ptr() },
+            };
+            let mut blas_info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
+            unsafe { device.GetRaytracingAccelerationStructurePrebuildInfo(&blas_inputs, &mut blas_info) };
+            let blas = committed_buffer(
+                blas_info.ResultDataMaxSizeInBytes.max(256),
+                D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
+                "ray tracing empty-top BLAS",
+            )?;
+            let blas_scratch = committed_buffer(
+                blas_info.ScratchDataSizeInBytes.max(256),
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                "ray tracing empty-top BLAS scratch",
+            )?;
+            let blas_va = unsafe { blas.GetGPUVirtualAddress() };
+            let inst = D3D12_RAYTRACING_INSTANCE_DESC {
+                Transform: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                _bitfield1: 0xff << 24,
+                _bitfield2: 0,
+                AccelerationStructure: blas_va,
+            };
+            let mut mapped: *mut std::ffi::c_void = std::ptr::null_mut();
+            unsafe {
+                up.Map(0, None, Some(&mut mapped)).ok()?;
+                std::ptr::copy_nonoverlapping(TRIANGLE.as_ptr().cast::<u8>(), mapped.cast::<u8>(), std::mem::size_of_val(&TRIANGLE));
+                (mapped.cast::<u8>().add(INSTANCE_AT) as *mut D3D12_RAYTRACING_INSTANCE_DESC).write_unaligned(inst);
+                up.Unmap(0, None);
+            }
+            Some((up, up_va + INSTANCE_AT as u64, geom, blas, blas_scratch))
+        } else {
+            None
+        };
+    let inputs = if let Some((_, inst_va, _, _, _)) = &far_upload {
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
+            Type: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL,
+            Flags: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE,
+            NumDescs: 1,
+            DescsLayout: D3D12_ELEMENTS_LAYOUT_ARRAY,
+            Anonymous: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_0 { InstanceDescs: *inst_va },
+        }
+    } else {
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
+            Type: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL,
+            DescsLayout: D3D12_ELEMENTS_LAYOUT_ARRAY,
+            ..Default::default()
+        }
     };
     let mut info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
     // SAFETY: plain inputs, no descriptions.
     unsafe { device.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &mut info) };
-    let (structure, scratch) = if intel {
+    let (structure, scratch) = if intel || far {
         (
             committed_buffer(
                 info.ResultDataMaxSizeInBytes,
@@ -603,6 +709,29 @@ fn make_empty(host: &'static crate::host::Host, device: &ID3D12Device5) -> Optio
     let l4 = list.list.cast::<ID3D12GraphicsCommandList4>().ok()?;
     // SAFETY: an open list of ours and live buffers.
     unsafe {
+        if let Some((up, _, geom, blas, blas_scratch)) = &far_upload {
+            let blas_desc = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC {
+                DestAccelerationStructureData: blas.GetGPUVirtualAddress(),
+                Inputs: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
+                    Type: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL,
+                    Flags: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE,
+                    NumDescs: 1,
+                    DescsLayout: D3D12_ELEMENTS_LAYOUT_ARRAY,
+                    Anonymous: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_0 { pGeometryDescs: geom.as_ptr() },
+                },
+                SourceAccelerationStructureData: 0,
+                ScratchAccelerationStructureData: blas_scratch.GetGPUVirtualAddress(),
+            };
+            l4.BuildRaytracingAccelerationStructure(&blas_desc, None);
+            list.list.ResourceBarrier(&[uav_barrier()]);
+            // Keep the empty-TLAS BLAS alive for the entire process lifetime
+            // because the empty TLAS references its GPU VA on every frame.
+            static EMPTY_TOP_BLAS: OnceLock<ID3D12Resource> = OnceLock::new();
+            let _ = EMPTY_TOP_BLAS.set(blas.clone());
+            list.keep(up);
+            list.keep(blas);
+            list.keep(blas_scratch);
+        }
         let desc = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC {
             DestAccelerationStructureData: structure.GetGPUVirtualAddress(),
             Inputs: inputs,
@@ -610,17 +739,17 @@ fn make_empty(host: &'static crate::host::Host, device: &ID3D12Device5) -> Optio
             ScratchAccelerationStructureData: scratch.GetGPUVirtualAddress(),
         };
         l4.BuildRaytracingAccelerationStructure(&desc, None);
-        if intel {
+        if intel || far {
             list.list.ResourceBarrier(&[uav_barrier()]);
         }
     }
     list.keep(&scratch);
-    if intel {
+    if intel || far {
         list.keep(&structure);
     }
     list.close();
     host.execute(&[&list]);
-    if intel {
+    if intel || far {
         crate::host::settle_for_fence();
     }
     Some(structure)
@@ -1380,9 +1509,55 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
         count(hash, P_BOUND_HOST);
         return Some((s.gpu, array));
     }
+    // A top level the title made in its structure memory and has not built yet: on a card
+    // where a trace over it may not end (`LARP_SKIP_UNBUILT_RT`, default on for Windows AMD),
+    // drop the dispatch until it is built.
+    if let Some(title) = title.filter(|&t| t != 0)
+        && skip_unbuilt()
+        && in_structure_memory(title)
+    {
+        count(hash, P_DROPPED);
+        said_skipped(hash, "a top level the title made and has not built yet");
+        return None;
+    }
     list.keep(&ready.empty);
     count(hash, P_BOUND_EMPTY);
     Some((ready.empty_gpu, pool))
+}
+
+fn in_structure_memory(at: u64) -> bool {
+    blocks().by_gpu.range(..=at).next_back().is_some_and(|(&gpu, block)| at - gpu < block.width)
+}
+
+fn skip_unbuilt() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let default = crate::host::host().is_some_and(|h| h.is_amd()) && !crate::host::on_wine();
+        let on = match std::env::var("LARP_SKIP_UNBUILT_RT").ok().as_deref().map(str::trim) {
+            Some("1" | "on" | "true" | "yes") => true,
+            Some("0" | "off" | "false" | "no") => false,
+            _ => default,
+        };
+        tracing::info!(
+            on,
+            default,
+            "host ray tracing: dispatches over structures not built are dropped (LARP_SKIP_UNBUILT_RT)"
+        );
+        on
+    })
+}
+
+fn said_skipped(hash: &str, why: &str) {
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if !said.iter().any(|h| h == hash) {
+        said.push(hash.to_owned());
+        tracing::warn!(
+            hash,
+            why,
+            "host ray tracing: a dispatch over structures nothing has built is dropped (LARP_SKIP_UNBUILT_RT=0 runs it)"
+        );
+    }
 }
 
 // ---- the prebuilt structures' buffers ----
@@ -2149,16 +2324,24 @@ pub(crate) fn walks_bound(hash: &str) {
 /// nor replaced, whose walks read title memory where nothing
 /// builds a structure. The first of each program is said once; diagnostics builds count the
 /// dispatches by program for the report.
-pub(crate) fn walks_unbuilt(hash: &str) {
+pub(crate) fn walks_unbuilt(hash: &str) -> bool {
+    let skip = skip_unbuilt();
     {
         static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
         let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
         if !said.iter().any(|h| h == hash) {
             said.push(hash.to_owned());
-            tracing::warn!(
-                hash,
-                "host ray tracing: a program runs with its walks of the console's structures, which nothing builds"
-            );
+            if skip {
+                tracing::warn!(
+                    hash,
+                    "host ray tracing: a program with walks of the console's structures (nothing builds them) is dropped (LARP_SKIP_UNBUILT_RT=0 runs it)"
+                );
+            } else {
+                tracing::warn!(
+                    hash,
+                    "host ray tracing: a program runs with its walks of the console's structures, which nothing builds"
+                );
+            }
         }
     }
     #[cfg(feature = "diagnostics")]
@@ -2169,6 +2352,7 @@ pub(crate) fn walks_unbuilt(hash: &str) {
             None => u.push((hash.to_owned(), 1)),
         }
     }
+    !skip
 }
 
 /// [`walks_unbuilt`]'s dispatches since the last report: program, count.
@@ -3334,11 +3518,12 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             ready.positions.bind(l);
             passes = true;
         }
+        let points = u32::from(broken_are_points());
         for job in &mut jobs {
             for &(g, (source, bias), vertices, stride) in &job.positions {
                 // SAFETY: an open list, live buffers (the copy is held by the list).
                 unsafe {
-                    let constants = [vertices, stride, bias as u32, 0];
+                    let constants = [vertices, stride, bias as u32, points];
                     l.list.SetComputeRoot32BitConstants(0, 4, constants.as_ptr().cast(), 0);
                     l.list.SetComputeRootShaderResourceView(1, source);
                     l.list.SetComputeRootUnorderedAccessView(2, *base + *at);
@@ -4599,8 +4784,30 @@ fn quantised(header: &[u32; 8], d0: u32, d1: u32) -> [f64; 3] {
 /// bits 15:0 << 8 | d0 bits 7:0, c = d1 bits 31:16, as unsigned integers;
 /// p = (a, b, c) * scale + offset per component. The mode orders p's components as x, y, z:
 /// 0 (p2, p1, p0), 1 (p1, p2, p0), any other (p0, p1, p2).
+/// `LARP_RT_BROKEN_POINTS` (read once), on by default on AMD cards: a packed vertex whose header is
+/// not loaded yet, and so gives no number, is written as zeros by [`POSITIONS`] in place of NaN. NaN
+/// makes its triangle inactive, and D3D12 lets no update of a structure turn a triangle on or off,
+/// which the header's arrival then does; with zeros it is active with no area, and no ray meets it.
+/// Ported from `ka1qux/clancy-larp` (`03d2b36c`).
+fn broken_are_points() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = match std::env::var("LARP_RT_BROKEN_POINTS").ok().as_deref().map(str::trim) {
+            Some("1" | "on" | "true" | "yes") => true,
+            Some("0" | "off" | "false" | "no") => false,
+            _ => crate::host::host().is_some_and(|h| h.is_amd()) && !crate::host::on_wine(),
+        };
+        if on {
+            tracing::info!(
+                "host ray tracing: Radeon RT guard on (LARP_RT_BROKEN_POINTS): unloaded packed RT vertices written as zeros instead of NaN"
+            );
+        }
+        on
+    })
+}
+
 const POSITIONS: &str = r"
-cbuffer C : register(b0) { uint vertices; uint stride; uint bias; uint unused; };
+cbuffer C : register(b0) { uint vertices; uint stride; uint bias; uint points; };
 StructuredBuffer<uint> vb : register(t0);
 RWStructuredBuffer<uint> outb : register(u0);
 [numthreads(64, 1, 1)]
@@ -4619,9 +4826,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     float3 o = head.w == 0u ? p.zyx : (head.w == 1u ? p.yzx : p);
     uint3 u = asuint(o);
     uint3 m = u & 0x7FFFFFFFu;
-    // Map NaN, +/-Inf, or |coord| > 1e10 (0x501502F9) to quiet NaN (DXR inactive triangle).
+    // NaN, +/-Inf, or |coord| > 1e10 (0x501502F9): quiet NaN (a DXR inactive triangle), or with
+    // `points` zeros (an active triangle with no area).
     if (m.x > 0x501502F9u || m.y > 0x501502F9u || m.z > 0x501502F9u) {
-        u = uint3(0x7FC00000u, 0x7FC00000u, 0x7FC00000u);
+        uint w = points != 0u ? 0u : 0x7FC00000u;
+        u = uint3(w, w, w);
     }
     uint ow = 3u * v;
     outb[ow] = u.x;

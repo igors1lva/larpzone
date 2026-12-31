@@ -558,12 +558,32 @@ pub(crate) fn send(host: &crate::host::Host) {
             MAPPED[e.class as usize].fetch_add(1, Ordering::Relaxed);
             MAPS[e.class as usize].fetch_add(1, Ordering::Relaxed);
         }
+        let rt_stays_mapped = {
+            static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *ON.get_or_init(|| {
+                let default = host.is_amd() && !crate::host::on_wine();
+                let on = match std::env::var("LARP_RT_STAYS_MAPPED").ok().as_deref().map(str::trim) {
+                    Some("1" | "on" | "true" | "yes") => true,
+                    Some("0" | "off" | "false" | "no") => false,
+                    _ => default,
+                };
+                if on {
+                    tracing::info!(
+                        "sparse: Radeon RT guard on (LARP_RT_STAYS_MAPPED): idle RT tiles stay mapped for session lifetime"
+                    );
+                }
+                on
+            })
+        };
         while let Some(&(at, id, c)) = idle.front() {
             if at + IDLE_US > now {
                 break;
             }
             idle.pop_front();
             let Some(e) = buffers.get_mut(&id).filter(|e| !e.dead) else { continue };
+            if rt_stays_mapped && matches!(e.class, Class::Structures | Class::Positions) {
+                continue;
+            }
             if !e.chunks.get(&c).is_some_and(|k| k.mapped && k.users == 0 && k.idle_at == Some(at)) {
                 continue;
             }
